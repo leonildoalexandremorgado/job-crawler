@@ -1,1 +1,52 @@
+name: Run JREC-IN Crawler
 
+on:
+  workflow_dispatch:
+    inputs:
+      job_type:
+        description: "職種 / Position (keyword or code, e.g. 助教, Professor, or leave blank for all)"
+        required: false
+        default: ""
+      location:
+        description: "勤務地 / Location (keyword or code, e.g. Tokyo, 東京都, or leave blank for all)"
+        required: false
+        default: ""
+      research_field:
+        description: "研究分野 / Research Field (keyword or code, e.g. Informatics, 00003, or leave blank)"
+        required: false
+        default: ""
+      max_jobs:
+        description: "Number of postings to fetch"
+        required: true
+        default: "10"
+
+permissions:
+  contents: write
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run zero-dependency crawler
+        env:
+          CRAWL_JOB_TYPE: ${{ github.event.inputs.job_type }}
+          CRAWL_LOCATION: ${{ github.event.inputs.location }}
+          CRAWL_RESEARCH_FIELD: ${{ github.event.inputs.research_field }}
+          CRAWL_MAX_JOBS: ${{ github.event.inputs.max_jobs }}
+        run: python crawler.py
+
+      - name: Commit updated data files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/jobs.json data/options.json data/jobs.csv
+          git diff --staged --quiet || git commit -m "Update crawled JREC-IN data"
+          git push
