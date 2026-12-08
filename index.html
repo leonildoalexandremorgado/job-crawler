@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sandbox Job Crawler Dashboard</title>
+  <title>JREC-IN SeekTop Crawler Dashboard</title>
   <style>
     :root {
       --bg: #f8fafc;
@@ -27,9 +27,20 @@
       padding: 1.25rem 1.5rem;
     }
     header h1 { margin: 0 0 0.25rem; font-size: 1.35rem; }
-    header p { margin: 0; color: var(--muted); font-size: 0.92rem; }
+    header p { margin: 0; color: var(--muted); font-size: 0.9rem; }
+    .source-bar {
+      margin-top: 0.6rem;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .source-bar code {
+      background: #f1f5f9;
+      padding: 0.15rem 0.4rem;
+      border-radius: 4px;
+      color: var(--ink);
+    }
     main {
-      max-width: 1040px;
+      max-width: 1060px;
       margin: 1.5rem auto;
       padding: 0 1.25rem 3rem;
     }
@@ -53,6 +64,8 @@
       display: flex;
       flex-direction: column;
       gap: 0.4rem;
+      max-height: 220px;
+      overflow-y: auto;
     }
     .toggle-item {
       display: flex;
@@ -84,7 +97,7 @@
     }
     .cards {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
       gap: 1rem;
     }
     .card {
@@ -93,10 +106,9 @@
       border-radius: 10px;
       padding: 1rem 1.15rem;
     }
-    .card h3 { margin: 0 0 0.35rem; font-size: 1.05rem; }
+    .card h3 { margin: 0 0 0.35rem; font-size: 1.02rem; }
     .meta { color: var(--muted); font-size: 0.85rem; margin-bottom: 0.65rem; }
     .detail { font-size: 0.88rem; margin: 0.3rem 0; }
-    .detail strong { color: var(--ink); }
     .card a {
       display: inline-block;
       margin-top: 0.6rem;
@@ -108,8 +120,11 @@
 </head>
 <body>
   <header>
-    <h1>Sandbox Job Crawler Dashboard</h1>
-    <p>Filter crawled university postings by 職種 (Job Category), 勤務地 (Location), and 研究分野 (Research Field).</p>
+    <h1>University Job Board Crawler Dashboard</h1>
+    <p>Toggle parameters extracted from the portal and export matching records to CSV.</p>
+    <div class="source-bar">
+      Target Site: <code id="source-site">https://jrecin.jst.go.jp/seek/SeekTop</code>
+    </div>
   </header>
 
   <main>
@@ -131,9 +146,9 @@
     </section>
 
     <div class="toolbar">
-      <div id="status-count">Loading postings...</div>
+      <div id="status-count">Loading crawled postings...</div>
       <div style="display:flex; gap:0.5rem;">
-        <button id="clear-btn" class="secondary" type="button">Clear Filters</button>
+        <button id="clear-btn" class="secondary" type="button">Clear Toggles</button>
         <button id="csv-btn" type="button">Download CSV</button>
       </div>
     </div>
@@ -188,15 +203,23 @@
       });
     }
 
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+
     function renderJobs() {
       const filtered = getFilteredJobs();
       const container = document.getElementById("results");
-      const countEl = document.getElementById("status-count");
-      countEl.textContent = `Showing ${filtered.length} of ${allJobs.length} job entries`;
+      document.getElementById("status-count").textContent =
+        `Showing ${filtered.length} of ${allJobs.length} job entries`;
 
       container.innerHTML = "";
       if (filtered.length === 0) {
-        container.innerHTML = `<div class="panel">No postings match the active toggles.</div>`;
+        container.innerHTML = `<div class="panel">No entries match the selected toggles.</div>`;
         return;
       }
 
@@ -206,27 +229,15 @@
         card.innerHTML = `
           <h3>${escapeHtml(job.title)}</h3>
           <div class="meta">${escapeHtml(job.institution)} · ${escapeHtml(job.location)}</div>
-          <div class="detail"><strong>Job Type:</strong> ${escapeHtml(job.job_type)}</div>
-          <div class="detail"><strong>Research Field:</strong> ${escapeHtml(job.research_field)}</div>
-          <div class="detail"><strong>Salary:</strong> ${escapeHtml(job.salary)}</div>
-          <div class="detail"><strong>Conditions:</strong> ${escapeHtml(job.conditions)}</div>
-          <div class="detail"><strong>Requirements:</strong> ${escapeHtml(job.requirements)}</div>
-          ${job.url ? `<a href="${escapeAttr(job.url)}" target="_blank" rel="noopener">Open Posting Link →</a>` : ""}
+          <div class="detail"><strong>職種 (Job Category):</strong> ${escapeHtml(job.job_type)}</div>
+          <div class="detail"><strong>研究分野 (Research Field):</strong> ${escapeHtml(job.research_field)}</div>
+          <div class="detail"><strong>給与 (Salary):</strong> ${escapeHtml(job.salary)}</div>
+          <div class="detail"><strong>勤務条件 (Conditions):</strong> ${escapeHtml(job.conditions)}</div>
+          <div class="detail"><strong>応募資格 (Requirements):</strong> ${escapeHtml(job.requirements)}</div>
+          ${job.url ? `<a href="${escapeHtml(job.url)}" target="_blank" rel="noopener">View Original Posting →</a>` : ""}
         `;
         container.appendChild(card);
       });
-    }
-
-    function escapeHtml(str) {
-      return String(str ?? "")
-        .replaceAll("&", "&amp;")
-        .replaceAll("<", "&lt;")
-        .replaceAll(">", "&gt;")
-        .replaceAll('"', "&quot;");
-    }
-
-    function escapeAttr(str) {
-      return String(str ?? "").replaceAll('"', "&quot;");
     }
 
     function downloadCsv() {
@@ -240,7 +251,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "sandbox_jobs.csv";
+      a.download = "jrecin_jobs.csv";
       a.click();
       URL.revokeObjectURL(url);
     }
@@ -255,15 +266,18 @@
 
     fetch("./data/jobs.json")
       .then(res => res.json())
-      .then(data => {
-        allJobs = Array.isArray(data) ? data : [];
+      .then(payload => {
+        if (payload.source_site) {
+          document.getElementById("source-site").textContent = payload.source_site;
+        }
+        allJobs = Array.isArray(payload.jobs) ? payload.jobs : [];
         renderToggles("filter-job_type", "job_type", uniqueValues(allJobs, "job_type"));
         renderToggles("filter-location", "location", uniqueValues(allJobs, "location"));
         renderToggles("filter-research_field", "research_field", uniqueValues(allJobs, "research_field"));
         renderJobs();
       })
       .catch(() => {
-        document.getElementById("status-count").textContent = "Could not load ./data/jobs.json yet.";
+        document.getElementById("status-count").textContent = "Could not load ./data/jobs.json.";
       });
   </script>
 </body>
