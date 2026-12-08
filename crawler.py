@@ -6,6 +6,7 @@ import re
 import time
 from html.parser import HTMLParser
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urljoin
 from urllib.request import HTTPCookieProcessor, Request, build_opener
 
@@ -91,30 +92,38 @@ CATALOG_OPTIONS = {
 }
 
 
-class FormAndLinksParser(HTMLParser):
-    """Captures hidden form inputs from SeekTop and detail links from search results."""
-
+class LinkAndTextParser(HTMLParser):
     def __init__(self, base_url: str):
         super().__init__()
         self.base_url = base_url
-        self.hidden_inputs = []
-        self.detail_links = []
-        self._seen_links = set()
+        self.links = []
+        self._seen = set()
+        self._in_link = False
+        self._link_href = ""
+        self._buf = []
 
     def handle_starttag(self, tag, attrs):
-        attr = dict(attrs)
-        if tag == "input" and attr.get("type") == "hidden":
-            name = attr.get("name", "")
-            value = attr.get("value", "")
-            if name:
-                self.hidden_inputs.append((name, value))
-        elif tag == "a":
-            href = attr.get("href", "")
-            if "SeekJorDetail" in href:
-                full = urljoin(self.base_url, href)
-                if full not in self._seen_links:
-                    self._seen_links.add(full)
-                    self.detail_links.append(full)
+        if tag == "a":
+            href = dict(attrs).get("href", "")
+            full = urljoin(self.base_url, href)
+            if "SeekJorDetail" in full or "/seek/SeekJorDetail" in full:
+                self._in_link = True
+                self._link_href = full
+                self._buf = []
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self._in_link:
+            title = " ".join("".join(self._buf).split())
+            if self._link_href not in self._seen:
+                self._seen.add(self._link_href)
+                self.links.append((self._link_href, title or "JREC-IN Job Posting"))
+            self._in_link = False
+            self._link_href = ""
+            self._buf = []
+
+    def handle_data(self, data):
+        if self._in_link:
+            self._buf.append(data)
 
 
 class DetailPageParser(HTMLParser):
@@ -170,18 +179,17 @@ def decode_bytes(raw: bytes) -> str:
     return raw.decode("utf-8", errors="replace")
 
 
-def fetch(opener, url: str, post_data: list[tuple[str, str]] | None = None, referer: str = "") -> str:
+def fetch_get(opener, url: str, referer: str = "") -> str:
     headers = {}
     if referer:
         headers["Referer"] = referer
-    if post_data is not None:
-        encoded = urlencode(post_data).encode("utf-8")
-        headers["Content-Type"] = "application/x-www-form-urlencoded"
-        req = Request(url, data=encoded, headers=headers)
-    else:
-        req = Request(url, headers=headers)
-    with opener.open(req, timeout=25) as resp:
-        return decode_bytes(resp.read())
+    req = Request(url, headers=headers)
+    try:
+        with opener.open(req, timeout=25) as resp:
+            return decode_bytes(resp.read())
+    except (HTTPError, URLError) as exc:
+        print(f"Warning fetching {url}: {exc}")
+        return ""
 
 
 def pick_field(pairs: dict, keywords: list[str], default: str = "N/A") -> str:
@@ -213,16 +221,17 @@ def resolve_selection(items: list[dict], raw_input: str, selected_labels: list[s
     return chosen
 
 
-def extract_detail_links_from_html(html: str, base_url: str) -> list[str]:
-    parser = FormAndLinksParser(base_url)
+def extract_detail_items(html: str, base_url: str) -> list[tuple[str, str]]:
+    parser = LinkAndTextParser(base_url)
     parser.feed(html)
-    links = list(parser.detail_links)
-    # Also scan raw HTML/JS attributes in case detail URLs appear in data-href or onclick
-    for match in re.findall(r'["\']([^"\']*SeekJorDetail[^"\']*)["\']', html):
+    items = list(parser.links)
+    seen_urls = {u for u, _ in items}
+    for match in re.findall(r'https?://[^\s"\'<>]*SeekJorDetail[^\s"\'<>]*|/seek/SeekJorDetail[^\s"\'<>]*', html):
         full = urljoin(base_url, match.replace("&amp;", "&"))
-        if full not in links:
-            links.append(full)
-    return links
+        if full not in seen_urls:
+            seen_urls.add(full)
+            items.append((full, "JREC-IN Job Posting"))
+    return items
 
 
 def main():
@@ -255,37 +264,28 @@ def main():
     max_jobs = int(max_jobs_raw) if max_jobs_raw.isdigit() else 10
 
     opener = create_session_opener()
-    print(f"Step 1: Establishing session at {TARGET_SITE_URL} ...")
-    top_html = fetch(opener, TARGET_SITE_URL)
-    top_parser = FormAndLinksParser(TARGET_SITE_URL)
-    top_parser.feed(top_html)
-    print(f"Captured {len(top_parser.hidden_inputs)} hidden form tokens from SeekTop.")
+    print(f"Step 1: Visiting {TARGET_SITE_URL} ...")
+    fetch_get(opener, TARGET_SITE_URL)
 
-    # Try GET first with session cookie, then fallback to POST with hidden tokens if needed
-    get_query = [("fn", "0"), ("ln", "0")] + params
-    search_url = f"{SEARCH_ENDPOINT}?{urlencode(get_query)}"
-    print(f"Step 2: Requesting search results -> {search_url}")
-    results_html = fetch(opener, search_url, referer=TARGET_SITE_URL)
-    detail_urls = extract_detail_links_from_html(results_html, search_url)
+    query = [("fn", "0"), ("ln", "0")] + params
+    search_url = f"{SEARCH_ENDPOINT}?{urlencode(query)}"
+    print(f"Step 2: GET {search_url}")
+    results_html = fetch_get(opener, search_url, referer=TARGET_SITE_URL)
 
-    if not detail_urls:
-        print("GET returned 0 links; retrying with session POST payload...")
-        post_payload = list(top_parser.hidden_inputs) + get_query
-        results_html = fetch(opener, SEARCH_ENDPOINT, post_data=post_payload, referer=TARGET_SITE_URL)
-        detail_urls = extract_detail_links_from_html(results_html, SEARCH_ENDPOINT)
+    detail_items = extract_detail_items(results_html, search_url)
+    print(f"Found {len(detail_items)} detail links.")
+    if not detail_items and results_html:
+        clean_text = " ".join(re.sub(r"<[^>]+>", " ", results_html).split())
+        print(f"Response text preview: {clean_text[:350]}")
 
-    print(f"Found {len(detail_urls)} detail links in search response.")
-    if not detail_urls:
-        snippet = " ".join(re.sub(r"<[^>]+>", " ", results_html).split())[:300]
-        print(f"Diagnostic snippet from response: {snippet}")
-
-    target_urls = detail_urls[:max_jobs]
+    target_items = detail_items[:max_jobs]
     records = []
-    for idx, url in enumerate(target_urls, start=1):
-        print(f"  [{idx}/{len(target_urls)}] {url}")
-        detail_html = fetch(opener, url, referer=search_url)
+    for idx, (url, fallback_title) in enumerate(target_items, start=1):
+        print(f"  [{idx}/{len(target_items)}] {url}")
+        detail_html = fetch_get(opener, url, referer=search_url)
         dp = DetailPageParser()
-        dp.feed(detail_html)
+        if detail_html:
+            dp.feed(detail_html)
 
         job_type_val = pick_field(dp.pairs, ["職種", "Job type"])
         if job_type_val == "N/A" and chosen_job_labels:
@@ -300,7 +300,7 @@ def main():
             field_val = ", ".join(chosen_field_labels)
 
         records.append({
-            "title": dp.title or f"Posting #{idx}",
+            "title": dp.title or fallback_title or f"Posting #{idx}",
             "institution": pick_field(dp.pairs, ["機関名", "大学名", "Institution"]),
             "job_type": job_type_val,
             "location": loc_val,
