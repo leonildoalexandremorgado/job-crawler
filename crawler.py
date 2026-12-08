@@ -1,176 +1,427 @@
+"""
+JREC-IN Job Crawler  (zero dependencies - Python standard library only)
+
+What it does
+  1. Builds a search URL from the 職種 (job type) and 勤務地 (location) you choose.
+  2. Downloads the search RESULTS page (first page = up to 10 postings).
+  3. Reads the details of every posting directly from that page.
+  4. Saves data/options.json, data/jobs.json and data/jobs.csv.
+
+Run it:
+  - On your computer:   python crawler.py
+  - In GitHub Actions:  it reads CRAWL_* environment variables instead of asking questions.
+
+NOTE: JREC-IN refuses searches with no conditions, so you must choose at least one
+職種 or 勤務地.
+"""
+
 import csv
-import http.cookiejar
 import json
 import os
 import re
-import time
+import sys
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urljoin
-from urllib.request import HTTPCookieProcessor, Request, build_opener
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
 
 TARGET_SITE_URL = "https://jrecin.jst.go.jp/seek/SeekTop"
 SEARCH_ENDPOINT = "https://jrecin.jst.go.jp/seek/SeekJorSearch"
+DETAIL_URL = "https://jrecin.jst.go.jp/seek/SeekJorDetail?id="
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 )
 
-CATALOG_OPTIONS = {
+# ---------------------------------------------------------------------------
+# Search options. These codes were copied from the real SeekTop page
+# (the links under 職種から探す / 勤務地から探す).
+# 研究分野 (research field) is left empty on purpose: its list is built by
+# JavaScript and its URL parameter has not been found yet. See README.
+# ---------------------------------------------------------------------------
+def _job(label, value):
+    return {"label": label, "param": "jobkind", "value": value}
+
+
+def _area(label, value):
+    return {"label": label, "param": "area", "value": value}
+
+
+def _pref(label, value):
+    return {"label": label, "param": "prefecture", "value": value}
+
+
+OPTIONS = {
     "job_type": [
-        {"label": "教授 (Professor)", "param": "jobkind", "value": "00001"},
-        {"label": "准教授 (Associate Professor)", "param": "jobkind", "value": "00002"},
-        {"label": "講師 (Lecturer)", "param": "jobkind", "value": "00003"},
-        {"label": "助教 (Assistant Professor)", "param": "jobkind", "value": "00004"},
-        {"label": "研究員・ポスドク (Researcher / Postdoc)", "param": "jobkind", "value": "00005"},
-        {"label": "研究支援・URA・技術職員 (Research Support / URA / Technical)", "param": "jobkind", "value": "00006"},
-        {"label": "教育関連・非常勤講師 (Adjunct / Part-time Lecturer)", "param": "jobkind", "value": "00007"},
+        _job("機関の長相当 (Head of institution)", "00011"),
+        _job("教授相当 (Professor)", "00012"),
+        _job("准教授相当 (Associate Professor)", "00022"),
+        _job("講師相当 (Lecturer)", "00023"),
+        _job("助教相当 (Assistant Professor)", "00014"),
+        _job("研究員・ポスドク相当 (Researcher / Postdoc)", "00015"),
+        _job("非常勤講師相当 (Part-time Lecturer)", "00016"),
+        _job("研究・教育補助者相当 (Research / Teaching Assistant)", "00017"),
+        _job("研究管理者相当 (Research Administrator)", "00018"),
+        _job("研究開発・技術者相当 (R&D / Engineer)", "00019"),
+        _job("専門学校・小中高等の教員相当 (Vocational / K-12 Teacher)", "00020"),
+        _job("コミュニケーター相当 (Communicator)", "00021"),
+        _job("主任研究員相当 (Senior Researcher)", "00024"),
+        _job("企画系管理職（民間企業） (Planning manager, company)", "00025"),
+        _job("技術系管理職（民間企業） (Technical manager, company)", "00026"),
+        _job("営業系管理職（民間企業） (Sales manager, company)", "00027"),
+        _job("事務系管理職（民間企業） (Office manager, company)", "00028"),
+        _job("企画系スタッフ（民間企業） (Planning staff, company)", "00029"),
+        _job("技術系スタッフ（民間企業） (Technical staff, company)", "00030"),
+        _job("営業系スタッフ（民間企業） (Sales staff, company)", "00031"),
+        _job("その他スタッフ（民間企業） (Other staff, company)", "00033"),
+        _job("その他 (Other)", "99999"),
     ],
     "location": [
-        {"label": "北海道 (Hokkaido)", "param": "prefecture", "value": "00001"},
-        {"label": "青森県 (Aomori)", "param": "prefecture", "value": "00002"},
-        {"label": "岩手県 (Iwate)", "param": "prefecture", "value": "00003"},
-        {"label": "宮城県 (Miyagi)", "param": "prefecture", "value": "00004"},
-        {"label": "秋田県 (Akita)", "param": "prefecture", "value": "00005"},
-        {"label": "山形県 (Yamagata)", "param": "prefecture", "value": "00006"},
-        {"label": "福島県 (Fukushima)", "param": "prefecture", "value": "00007"},
-        {"label": "茨城県 (Ibaraki)", "param": "prefecture", "value": "00008"},
-        {"label": "栃木県 (Tochigi)", "param": "prefecture", "value": "00009"},
-        {"label": "群馬県 (Gunma)", "param": "prefecture", "value": "00010"},
-        {"label": "埼玉県 (Saitama)", "param": "prefecture", "value": "00011"},
-        {"label": "千葉県 (Chiba)", "param": "prefecture", "value": "00012"},
-        {"label": "東京都 (Tokyo)", "param": "prefecture", "value": "00013"},
-        {"label": "神奈川県 (Kanagawa)", "param": "prefecture", "value": "00014"},
-        {"label": "新潟県 (Niigata)", "param": "prefecture", "value": "00015"},
-        {"label": "富山県 (Toyama)", "param": "prefecture", "value": "00016"},
-        {"label": "石川県 (Ishikawa)", "param": "prefecture", "value": "00017"},
-        {"label": "福井県 (Fukui)", "param": "prefecture", "value": "00018"},
-        {"label": "山梨県 (Yamanashi)", "param": "prefecture", "value": "00019"},
-        {"label": "長野県 (Nagano)", "param": "prefecture", "value": "00020"},
-        {"label": "岐阜県 (Gifu)", "param": "prefecture", "value": "00021"},
-        {"label": "静岡県 (Shizuoka)", "param": "prefecture", "value": "00022"},
-        {"label": "愛知県 (Aichi)", "param": "prefecture", "value": "00023"},
-        {"label": "三重県 (Mie)", "param": "prefecture", "value": "00024"},
-        {"label": "滋賀県 (Shiga)", "param": "prefecture", "value": "00025"},
-        {"label": "京都府 (Kyoto)", "param": "prefecture", "value": "00026"},
-        {"label": "大阪府 (Osaka)", "param": "prefecture", "value": "00027"},
-        {"label": "兵庫県 (Hyogo)", "param": "prefecture", "value": "00028"},
-        {"label": "奈良県 (Nara)", "param": "prefecture", "value": "00029"},
-        {"label": "和歌山県 (Wakayama)", "param": "prefecture", "value": "00030"},
-        {"label": "鳥取県 (Tottori)", "param": "prefecture", "value": "00031"},
-        {"label": "島根県 (Shimane)", "param": "prefecture", "value": "00032"},
-        {"label": "岡山県 (Okayama)", "param": "prefecture", "value": "00033"},
-        {"label": "広島県 (Hiroshima)", "param": "prefecture", "value": "00034"},
-        {"label": "山口県 (Yamaguchi)", "param": "prefecture", "value": "00035"},
-        {"label": "徳島県 (Tokushima)", "param": "prefecture", "value": "00036"},
-        {"label": "香川県 (Kagawa)", "param": "prefecture", "value": "00037"},
-        {"label": "愛媛県 (Ehime)", "param": "prefecture", "value": "00038"},
-        {"label": "高知県 (Kochi)", "param": "prefecture", "value": "00039"},
-        {"label": "福岡県 (Fukuoka)", "param": "prefecture", "value": "00040"},
-        {"label": "佐賀県 (Saga)", "param": "prefecture", "value": "00041"},
-        {"label": "長崎県 (Nagasaki)", "param": "prefecture", "value": "00042"},
-        {"label": "熊本県 (Kumamoto)", "param": "prefecture", "value": "00043"},
-        {"label": "大分県 (Oita)", "param": "prefecture", "value": "00044"},
-        {"label": "宮崎県 (Miyazaki)", "param": "prefecture", "value": "00045"},
-        {"label": "鹿児島県 (Kagoshima)", "param": "prefecture", "value": "00046"},
-        {"label": "沖縄県 (Okinawa)", "param": "prefecture", "value": "00047"},
+        _area("北海道 (Hokkaido)", "00001"),
+        _area("東北 (Tohoku region)", "00002"),
+        _pref("青森県 (Aomori)", "00002"),
+        _pref("岩手県 (Iwate)", "00003"),
+        _pref("宮城県 (Miyagi)", "00004"),
+        _pref("秋田県 (Akita)", "00005"),
+        _pref("山形県 (Yamagata)", "00006"),
+        _pref("福島県 (Fukushima)", "00007"),
+        _area("関東 (Kanto region)", "00003"),
+        _pref("茨城県 (Ibaraki)", "00008"),
+        _pref("栃木県 (Tochigi)", "00009"),
+        _pref("群馬県 (Gunma)", "00010"),
+        _pref("埼玉県 (Saitama)", "00011"),
+        _pref("千葉県 (Chiba)", "00012"),
+        _pref("東京都 (Tokyo)", "00013"),
+        _pref("神奈川県 (Kanagawa)", "00014"),
+        _area("北陸・甲信越 (Hokuriku-Koshinetsu region)", "00004"),
+        _pref("新潟県 (Niigata)", "00015"),
+        _pref("富山県 (Toyama)", "00016"),
+        _pref("石川県 (Ishikawa)", "00017"),
+        _pref("福井県 (Fukui)", "00018"),
+        _pref("山梨県 (Yamanashi)", "00019"),
+        _pref("長野県 (Nagano)", "00020"),
+        _area("東海 (Tokai region)", "00005"),
+        _pref("岐阜県 (Gifu)", "00021"),
+        _pref("静岡県 (Shizuoka)", "00022"),
+        _pref("愛知県 (Aichi)", "00023"),
+        _pref("三重県 (Mie)", "00024"),
+        _area("近畿 (Kinki region)", "00006"),
+        _pref("滋賀県 (Shiga)", "00025"),
+        _pref("京都府 (Kyoto)", "00026"),
+        _pref("大阪府 (Osaka)", "00027"),
+        _pref("兵庫県 (Hyogo)", "00028"),
+        _pref("奈良県 (Nara)", "00029"),
+        _pref("和歌山県 (Wakayama)", "00030"),
+        _area("中国 (Chugoku region)", "00007"),
+        _pref("鳥取県 (Tottori)", "00031"),
+        _pref("島根県 (Shimane)", "00032"),
+        _pref("岡山県 (Okayama)", "00033"),
+        _pref("広島県 (Hiroshima)", "00034"),
+        _pref("山口県 (Yamaguchi)", "00035"),
+        _area("四国 (Shikoku region)", "00008"),
+        _pref("徳島県 (Tokushima)", "00036"),
+        _pref("香川県 (Kagawa)", "00037"),
+        _pref("愛媛県 (Ehime)", "00038"),
+        _pref("高知県 (Kochi)", "00039"),
+        _area("九州・沖縄 (Kyushu-Okinawa region)", "00009"),
+        _pref("福岡県 (Fukuoka)", "00040"),
+        _pref("佐賀県 (Saga)", "00041"),
+        _pref("長崎県 (Nagasaki)", "00042"),
+        _pref("熊本県 (Kumamoto)", "00043"),
+        _pref("大分県 (Oita)", "00044"),
+        _pref("宮崎県 (Miyazaki)", "00045"),
+        _pref("鹿児島県 (Kagoshima)", "00046"),
+        _pref("沖縄県 (Okinawa)", "00047"),
+        _area("その他 (Other)", "99999"),
     ],
-    "research_field": [
-        {"label": "人文学 (Humanities)", "param": "bg", "value": "00001"},
-        {"label": "社会科学 (Social Sciences)", "param": "bg", "value": "00002"},
-        {"label": "総合理工 (Interdisciplinary Science & Engineering)", "param": "bg", "value": "00003"},
-        {"label": "数物系科学 (Mathematical & Physical Sciences)", "param": "bg", "value": "00004"},
-        {"label": "化学 (Chemistry)", "param": "bg", "value": "00005"},
-        {"label": "工学 (Engineering)", "param": "bg", "value": "00006"},
-        {"label": "情報学 (Informatics)", "param": "bg", "value": "00007"},
-        {"label": "生物学 (Biology)", "param": "bg", "value": "00008"},
-        {"label": "農学 (Agricultural Sciences)", "param": "bg", "value": "00009"},
-        {"label": "医歯薬学 (Medicine, Dentistry & Pharmacy)", "param": "bg", "value": "00010"},
-        {"label": "複合領域 (Complex Systems / Area Studies)", "param": "bg", "value": "00011"},
-    ],
+    "research_field": [],
 }
 
+# ---------------------------------------------------------------------------
+# Reading the results page
+# ---------------------------------------------------------------------------
+BLOCK_TAGS = {
+    "p", "div", "li", "ul", "ol", "dl", "dt", "dd", "tr", "td", "th", "table",
+    "section", "article", "header", "footer", "br",
+    "h1", "h2", "h3", "h4", "h5", "h6",
+}
+DETAIL_ID_RE = re.compile(r"SeekJorDetail\?id=([A-Za-z0-9]+)")
+STATUS_RE = re.compile(r"(?:New|募集中|募集終了|締切間近)(?:\s+(?:New|募集中|募集終了|締切間近))*")
+PAGER_RE = re.compile(r"[-–\d\s»«]+")
+SEPARATOR_RE = re.compile(r"[-–|]+")
+TOTAL_RE = re.compile(r"([\d,]+)\s*件中\s*([\d,]+)\s*[~〜～\-]\s*([\d,]+)\s*件を表示")
+END_MARKERS = ("検索条件を変更する", "設立年", "外部リンク")
 
-class LinkAndTextParser(HTMLParser):
-    def __init__(self, base_url: str):
-        super().__init__()
-        self.base_url = base_url
-        self.links = []
-        self._seen = set()
-        self._in_link = False
-        self._link_href = ""
-        self._buf = []
-
-    def handle_starttag(self, tag, attrs):
-        if tag == "a":
-            href = dict(attrs).get("href", "")
-            full = urljoin(self.base_url, href)
-            if "SeekJorDetail" in full or "/seek/SeekJorDetail" in full:
-                self._in_link = True
-                self._link_href = full
-                self._buf = []
-
-    def handle_endtag(self, tag):
-        if tag == "a" and self._in_link:
-            title = " ".join("".join(self._buf).split())
-            if self._link_href not in self._seen:
-                self._seen.add(self._link_href)
-                self.links.append((self._link_href, title or "JREC-IN Job Posting"))
-            self._in_link = False
-            self._link_href = ""
-            self._buf = []
-
-    def handle_data(self, data):
-        if self._in_link:
-            self._buf.append(data)
+# Job-type names as they appear on result cards, e.g. "教授相当 : 正職員..."
+_KIND_NAMES = sorted(
+    {o["label"].split(" (")[0] for o in OPTIONS["job_type"]}, key=len, reverse=True
+)
+KIND_LINE_RE = re.compile(
+    r"^(" + "|".join(re.escape(n) for n in _KIND_NAMES) + r"|その他\s*-\s*[^:：]+?)\s*[:：]\s*(.*)$"
+)
+FIELD_LINE_RE = re.compile(r"^研究分野\s*[:：]\s*(.*)$")
 
 
-class DetailPageParser(HTMLParser):
+def clean(text):
+    return " ".join(str(text).split())
+
+
+def shorten(text, limit):
+    text = clean(text)
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+class ResultsParser(HTMLParser):
+    """Turns the page into a stream of text lines and posting links."""
+
     def __init__(self):
-        super().__init__()
-        self.title = ""
-        self.pairs = {}
-        self._capture_tag = None
-        self._buf = []
-        self._last_header = ""
+        super().__init__(convert_charrefs=True)
+        self.items = []  # ("text", str) | ("nl",) | ("link", job_id, title)
+        self._skip = 0
+        self._link_id = None
+        self._link_buf = []
 
     def handle_starttag(self, tag, attrs):
-        if tag in ("h1", "h2", "h3", "th", "td", "dt", "dd"):
-            self._capture_tag = tag
-            self._buf = []
+        if tag in ("script", "style"):
+            self._skip += 1
+            return
+        if tag == "a":
+            m = DETAIL_ID_RE.search(dict(attrs).get("href") or "")
+            if m:
+                self._link_id = m.group(1)
+                self._link_buf = []
+            return
+        if tag in BLOCK_TAGS:
+            self.items.append(("nl",))
 
     def handle_endtag(self, tag):
-        if self._capture_tag == tag:
-            text = " ".join("".join(self._buf).split())
-            if text:
-                if tag in ("h1", "h2", "h3") and not self.title and "JREC-IN" not in text:
-                    self.title = text
-                elif tag in ("th", "dt"):
-                    self._last_header = text
-                elif tag in ("td", "dd") and self._last_header:
-                    self.pairs[self._last_header] = text
-                    self._last_header = ""
-            self._capture_tag = None
-            self._buf = []
+        if tag in ("script", "style"):
+            self._skip = max(0, self._skip - 1)
+            return
+        if tag == "a" and self._link_id:
+            self.items.append(("link", self._link_id, clean("".join(self._link_buf))))
+            self._link_id = None
+            return
+        if tag in BLOCK_TAGS:
+            self.items.append(("nl",))
 
     def handle_data(self, data):
-        if self._capture_tag:
-            self._buf.append(data)
+        if self._skip:
+            return
+        if self._link_id:
+            self._link_buf.append(data)
+        else:
+            self.items.append(("text", data))
 
 
-def create_session_opener():
-    jar = http.cookiejar.CookieJar()
-    opener = build_opener(HTTPCookieProcessor(jar))
-    opener.addheaders = [
-        ("User-Agent", USER_AGENT),
-        ("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"),
-        ("Accept-Language", "ja,en-US;q=0.9,en;q=0.8"),
-    ]
-    return opener
+def split_chunks(items):
+    """
+    Returns (links, chunks). chunks[0] is the text before the first posting link;
+    chunks[i+1] is the text after link i (up to the next link).
+    """
+    links, chunks, buf = [], [[]], []
+
+    def flush():
+        line = clean("".join(buf))
+        buf.clear()
+        if line:
+            chunks[-1].append(line)
+
+    for item in items:
+        if item[0] == "text":
+            buf.append(item[1])
+        elif item[0] == "nl":
+            flush()
+        else:
+            flush()
+            links.append((item[1], item[2]))
+            chunks.append([])
+    flush()
+    return links, chunks
 
 
-def decode_bytes(raw: bytes) -> str:
+def split_head(lines):
+    """
+    Each posting on the page starts with a small header (status, 更新日, 勤務地 ...)
+    that comes BEFORE its title. So the text after one title contains the body of
+    that posting followed by the header of the next one. Split at the first 更新日.
+    """
+    for i, line in enumerate(lines):
+        if "更新日" in line:
+            return lines[:i], lines[i:]
+    return lines, []
+
+
+def clean_body(lines):
+    out = []
+    for line in lines:
+        if any(marker in line for marker in END_MARKERS):
+            break
+        out.append(line)
+    while out and (STATUS_RE.fullmatch(out[-1]) or PAGER_RE.fullmatch(out[-1])):
+        out.pop()
+    return out
+
+
+def merge_colons(lines):
+    """Some labels have their ':' on a separate line. Glue it back on."""
+    merged = []
+    for line in lines:
+        if line in (":", "：") and merged:
+            merged[-1] += " :"
+        else:
+            merged.append(line)
+    return merged
+
+
+def parse_card(title, body_lines, head_lines):
+    lines = merge_colons(body_lines)
+
+    first_is_label = bool(
+        lines
+        and (
+            FIELD_LINE_RE.match(lines[0])
+            or KIND_LINE_RE.match(lines[0])
+            or lines[0] in ("業務内容", "給与", "応募資格")
+        )
+    )
+    institution = "N/A" if (not lines or first_is_label) else lines[0]
+    rest = lines if first_is_label else lines[1:]
+
+    field_parts, kinds, salary_parts, req_parts = [], [], [], []
+    mode = "pre"  # pre -> field -> kinds -> duty -> salary -> req
+    for line in rest:
+        m = FIELD_LINE_RE.match(line)
+        if m:
+            mode = "field"
+            if m.group(1):
+                field_parts.append(m.group(1))
+            continue
+        if line == "業務内容":
+            mode = "duty"
+            continue
+        if line == "給与":
+            mode = "salary"
+            continue
+        if line == "応募資格":
+            mode = "req"
+            continue
+
+        if mode in ("pre", "field", "kinds"):
+            k = KIND_LINE_RE.match(line)
+            if k:
+                mode = "kinds"
+                kinds.append([clean(k.group(1)), [k.group(2)] if k.group(2) else []])
+            elif mode == "kinds":
+                if not SEPARATOR_RE.fullmatch(line):
+                    kinds[-1][1].append(line)
+            else:
+                field_parts.append(line)
+        elif mode == "salary":
+            if not SEPARATOR_RE.fullmatch(line):
+                salary_parts.append(line)
+        elif mode == "req":
+            if not SEPARATOR_RE.fullmatch(line):
+                req_parts.append(line)
+        # mode == "duty": job description is skipped to keep the data small
+
+    # Conditions: keep each distinct employment description once
+    condition_texts = []
+    for _, details in kinds:
+        text = " / ".join(clean(d) for d in details if clean(d))
+        if text and text not in condition_texts:
+            condition_texts.append(text)
+
+    head_text = clean(" ".join(head_lines))
+    loc = re.search(r"勤務地\s*[:：]\s*(.*?)\s*(?:公開開始日|$)", head_text)
+
+    return {
+        "title": title or "N/A",
+        "institution": institution,
+        "job_type": " | ".join(label for label, _ in kinds) or "N/A",
+        "location": clean(loc.group(1)) if loc and loc.group(1) else "N/A",
+        "research_field": clean(" ".join(field_parts)) or "N/A",
+        "salary": shorten(" ".join(salary_parts).replace("職種共通", ""), 200) or "N/A",
+        "conditions": " ; ".join(condition_texts) or "N/A",
+        "requirements": shorten(" ".join(req_parts), 300) or "N/A",
+    }
+
+
+def parse_results(html):
+    """Returns (list_of_job_dicts, total_matches_text)."""
+    parser = ResultsParser()
+    parser.feed(html)
+    links, chunks = split_chunks(parser.items)
+
+    page_text = " ".join(line for chunk in chunks for line in chunk)
+    total = TOTAL_RE.search(page_text)
+    total_text = f"{total.group(1)} 件中 {total.group(2)}~{total.group(3)} 件を表示" if total else ""
+
+    splits = [split_head(chunk) for chunk in chunks]
+
+    # The page lists every posting twice (a short view and a detailed view).
+    # Keep whichever copy has the most information.
+    best, order = {}, []
+    for j, (job_id, title) in enumerate(links):
+        body = clean_body(splits[j + 1][0])
+        head = splits[j][1]
+        score = len(" ".join(body))
+        record = parse_card(title, body, head)
+        record["url"] = DETAIL_URL + job_id
+        if job_id not in best:
+            order.append(job_id)
+            best[job_id] = (score, record)
+        elif score > best[job_id][0]:
+            best[job_id] = (score, record)
+
+    return [best[i][1] for i in order], total_text
+
+
+# ---------------------------------------------------------------------------
+# Choosing options and downloading
+# ---------------------------------------------------------------------------
+def resolve_selection(items, raw_input, chosen_labels):
+    """Accepts item numbers (1-99), codes (00019), or keywords (山梨 / Yamanashi)."""
+    params = []
+    for token in (t.strip() for t in raw_input.split(",")):
+        if not token:
+            continue
+        match = None
+        for item in items:  # 1) exact code
+            if token == item["value"]:
+                match = item
+                break
+        if match is None and token.isdigit() and len(token) <= 2:  # 2) list number
+            idx = int(token) - 1
+            if 0 <= idx < len(items):
+                match = items[idx]
+        if match is None:  # 3) keyword inside the label
+            for item in items:
+                if token.lower() in item["label"].lower():
+                    match = item
+                    break
+        if match is None:
+            print(f"  (no match for '{token}', skipped)")
+            continue
+        pair = (match["param"], match["value"])
+        if pair not in params:
+            params.append(pair)
+            chosen_labels.append(match["label"].split(" (")[0])
+    return params
+
+
+def fetch_html(url):
+    req = Request(
+        url,
+        headers={
+            "User-Agent": USER_AGENT,
+            "Accept-Language": "ja,en-US;q=0.9,en;q=0.8",
+            "Referer": TARGET_SITE_URL,
+        },
+    )
+    with urlopen(req, timeout=30) as resp:
+        raw = resp.read()
     for enc in ("utf-8", "cp932", "euc-jp"):
         try:
             return raw.decode(enc)
@@ -179,145 +430,74 @@ def decode_bytes(raw: bytes) -> str:
     return raw.decode("utf-8", errors="replace")
 
 
-def fetch_get(opener, url: str, referer: str = "") -> str:
-    headers = {}
-    if referer:
-        headers["Referer"] = referer
-    req = Request(url, headers=headers)
-    try:
-        with opener.open(req, timeout=25) as resp:
-            return decode_bytes(resp.read())
-    except (HTTPError, URLError) as exc:
-        print(f"Warning fetching {url}: {exc}")
-        return ""
-
-
-def pick_field(pairs: dict, keywords: list[str], default: str = "N/A") -> str:
-    for header, value in pairs.items():
-        if any(kw in header for kw in keywords):
-            return value
-    return default
-
-
-def resolve_selection(items: list[dict], raw_input: str, selected_labels: list[str]) -> list[tuple[str, str]]:
-    if not raw_input:
-        return []
-    chosen = []
-    for token in raw_input.split(","):
-        token = token.strip()
-        if not token:
-            continue
-        if token.isdigit():
-            idx = int(token) - 1
-            if 0 <= idx < len(items):
-                chosen.append((items[idx]["param"], items[idx]["value"]))
-                selected_labels.append(items[idx]["label"])
-                continue
-        for item in items:
-            if token == item["value"] or token.lower() in item["label"].lower():
-                chosen.append((item["param"], item["value"]))
-                selected_labels.append(item["label"])
-                break
-    return chosen
-
-
-def extract_detail_items(html: str, base_url: str) -> list[tuple[str, str]]:
-    parser = LinkAndTextParser(base_url)
-    parser.feed(html)
-    items = list(parser.links)
-    seen_urls = {u for u, _ in items}
-    for match in re.findall(r'https?://[^\s"\'<>]*SeekJorDetail[^\s"\'<>]*|/seek/SeekJorDetail[^\s"\'<>]*', html):
-        full = urljoin(base_url, match.replace("&amp;", "&"))
-        if full not in seen_urls:
-            seen_urls.add(full)
-            items.append((full, "JREC-IN Job Posting"))
-    return items
+def ask_questions():
+    for title, key in (("職種 (Job type)", "job_type"), ("勤務地 (Location)", "location")):
+        print(f"\n=== {title} ===")
+        for i, item in enumerate(OPTIONS[key], start=1):
+            print(f"  {i:2d}. {item['label']}")
+    print("\nType numbers, codes or keywords separated by commas. Example: 山梨   or   2,5")
+    job_raw = input("職種: ").strip()
+    loc_raw = input("勤務地: ").strip()
+    return job_raw, loc_raw
 
 
 def main():
-    Path("data").mkdir(exist_ok=True)
-    Path("data/options.json").write_text(
-        json.dumps(CATALOG_OPTIONS, ensure_ascii=False, indent=2), encoding="utf-8"
+    data_dir = Path("data")
+    data_dir.mkdir(exist_ok=True)
+    (data_dir / "options.json").write_text(
+        json.dumps(OPTIONS, ensure_ascii=False, indent=2), encoding="utf-8"
     )
 
-    non_interactive = os.getenv("GITHUB_ACTIONS") == "true"
-    if non_interactive:
+    if os.getenv("GITHUB_ACTIONS") == "true":
         job_raw = os.getenv("CRAWL_JOB_TYPE", "").strip()
         loc_raw = os.getenv("CRAWL_LOCATION", "").strip()
-        field_raw = os.getenv("CRAWL_RESEARCH_FIELD", "").strip()
-        max_jobs_raw = os.getenv("CRAWL_MAX_JOBS", "10").strip()
     else:
-        job_raw = input("職種 numbers/keywords (Enter = all): ").strip()
-        loc_raw = input("勤務地 numbers/keywords (Enter = all): ").strip()
-        field_raw = input("研究分野 numbers/keywords (Enter = all): ").strip()
-        max_jobs_raw = input("Max job postings to fetch (default 10): ").strip()
+        job_raw, loc_raw = ask_questions()
 
+    job_labels, loc_labels = [], []
     params = []
-    chosen_job_labels = []
-    chosen_loc_labels = []
-    chosen_field_labels = []
+    params += resolve_selection(OPTIONS["job_type"], job_raw, job_labels)
+    params += resolve_selection(OPTIONS["location"], loc_raw, loc_labels)
 
-    params.extend(resolve_selection(CATALOG_OPTIONS["job_type"], job_raw, chosen_job_labels))
-    params.extend(resolve_selection(CATALOG_OPTIONS["location"], loc_raw, chosen_loc_labels))
-    params.extend(resolve_selection(CATALOG_OPTIONS["research_field"], field_raw, chosen_field_labels))
+    if not params:
+        sys.exit("Please choose at least one 職種 or 勤務地 (JREC-IN needs one search condition).")
 
-    max_jobs = int(max_jobs_raw) if max_jobs_raw.isdigit() else 10
+    search_url = f"{SEARCH_ENDPOINT}?{urlencode([('fn', '0')] + params)}"
+    print(f"\nSearching: {search_url}")
+    try:
+        html = fetch_html(search_url)
+    except (HTTPError, URLError) as exc:
+        sys.exit(f"Could not download the results page: {exc}")
 
-    opener = create_session_opener()
-    print(f"Step 1: Visiting {TARGET_SITE_URL} ...")
-    fetch_get(opener, TARGET_SITE_URL)
+    # Keep the raw page so you can open it and inspect it if parsing looks wrong
+    (data_dir / "debug_results.html").write_text(html, encoding="utf-8")
 
-    query = [("fn", "0"), ("ln", "0")] + params
-    search_url = f"{SEARCH_ENDPOINT}?{urlencode(query)}"
-    print(f"Step 2: GET {search_url}")
-    results_html = fetch_get(opener, search_url, referer=TARGET_SITE_URL)
+    jobs, total_text = parse_results(html)
+    print(f"Page says: {total_text or '(count not found)'}")
+    print(f"Read {len(jobs)} postings from the results page.")
 
-    detail_items = extract_detail_items(results_html, search_url)
-    print(f"Found {len(detail_items)} detail links.")
-    if not detail_items and results_html:
-        clean_text = " ".join(re.sub(r"<[^>]+>", " ", results_html).split())
-        print(f"Response text preview: {clean_text[:350]}")
+    if not jobs:
+        preview = clean(re.sub(r"<[^>]+>", " ", html))[:400]
+        print(f"Response preview: {preview}")
+        sys.exit("No postings found - data files were NOT changed.")
 
-    target_items = detail_items[:max_jobs]
-    records = []
-    for idx, (url, fallback_title) in enumerate(target_items, start=1):
-        print(f"  [{idx}/{len(target_items)}] {url}")
-        detail_html = fetch_get(opener, url, referer=search_url)
-        dp = DetailPageParser()
-        if detail_html:
-            dp.feed(detail_html)
+    if loc_labels:
+        for job in jobs:
+            if job["location"] == "N/A":
+                job["location"] = ", ".join(loc_labels)
 
-        job_type_val = pick_field(dp.pairs, ["職種", "Job type"])
-        if job_type_val == "N/A" and chosen_job_labels:
-            job_type_val = ", ".join(chosen_job_labels)
-
-        loc_val = pick_field(dp.pairs, ["勤務地", "Work location"])
-        if loc_val == "N/A" and chosen_loc_labels:
-            loc_val = ", ".join(chosen_loc_labels)
-
-        field_val = pick_field(dp.pairs, ["研究分野", "Research field"])
-        if field_val == "N/A" and chosen_field_labels:
-            field_val = ", ".join(chosen_field_labels)
-
-        records.append({
-            "title": dp.title or fallback_title or f"Posting #{idx}",
-            "institution": pick_field(dp.pairs, ["機関名", "大学名", "Institution"]),
-            "job_type": job_type_val,
-            "location": loc_val,
-            "research_field": field_val,
-            "salary": pick_field(dp.pairs, ["給与", "年収", "Salary"]),
-            "conditions": pick_field(dp.pairs, ["勤務形態", "待遇", "条件", "Employment status"]),
-            "requirements": pick_field(dp.pairs, ["応募資格", "Qualifications"]),
-            "url": url,
-        })
-        time.sleep(0.5)
+    first = jobs[0]
+    print("\nFirst posting, as parsed:")
+    for key in ("title", "institution", "job_type", "location", "research_field", "salary", "conditions"):
+        print(f"  {key}: {first[key]}")
 
     payload = {
         "source_site": TARGET_SITE_URL,
         "search_url": search_url,
-        "jobs": records,
+        "total_matches": total_text,
+        "jobs": jobs,
     }
-    Path("data/jobs.json").write_text(
+    (data_dir / "jobs.json").write_text(
         json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
     )
 
@@ -325,12 +505,12 @@ def main():
         "title", "institution", "job_type", "location", "research_field",
         "salary", "conditions", "requirements", "url",
     ]
-    with Path("data/jobs.csv").open("w", newline="", encoding="utf-8-sig") as f:
+    with (data_dir / "jobs.csv").open("w", newline="", encoding="utf-8-sig") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
-        writer.writerows(records)
+        writer.writerows(jobs)
 
-    print(f"Saved {len(records)} jobs to data/jobs.json and data/jobs.csv.")
+    print(f"\nSaved {len(jobs)} jobs to data/jobs.json and data/jobs.csv.")
 
 
 if __name__ == "__main__":
