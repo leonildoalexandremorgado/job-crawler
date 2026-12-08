@@ -1,24 +1,17 @@
-[
-  {
-    "title": "Assistant Professor in Environmental Data Science",
-    "institution": "Kofu Science University",
-    "job_type": "助教 (Assistant Professor)",
-    "location": "山梨県 (Yamanashi)",
-    "research_field": "情報学・環境学 (Informatics & Environmental Studies)",
-    "salary": "Annual salary system (approx. 5.5M–6.8M JPY)",
-    "conditions": "Full-time, 5-year fixed term (renewable)",
-    "requirements": "Doctoral degree or expected by appointment; Japanese or English teaching ability",
-    "url": "https://example.sandbox.local/jobs/101"
-  },
-  {
-    "title": "Lecturer in Applied Linguistics & Language Education",
-    "institution": "Shinshu Regional University",
-    "job_type": "講師 (Lecturer)",
-    "location": "長野県 (Nagano)",
-    "research_field": "人文学・教育学 (Humanities & Education)",
-    "salary": "Per university pay scale",
-    "conditions": "Full-time, 6 classes/week",
-    "requirements": "Master's degree in TESOL/Linguistics or related field",
-    "url": "https://example.sandbox.local/jobs/102"
-  }
-]
+{
+  "source_site": "https://jrecin.jst.go.jp/seek/SeekTop",
+  "search_url": "https://jrecin.jst.go.jp/seek/SeekJorSearch?fn=0&ln=0",
+  "jobs": [
+    {
+      "title": "Sample Entry — Run crawler.py to populate live SeekTop results",
+      "institution": "University Sandbox / JREC-IN Portal",
+      "job_type": "助教相当 (Assistant Professor level)",
+      "location": "東京都 (Tokyo)",
+      "research_field": "情報学 (Informatics)",
+      "salary": "Annual salary system (see detail page)",
+      "conditions": "Full-time, fixed-term",
+      "requirements": "Doctoral degree or equivalent research achievements",
+      "url": "https://jrecin.jst.go.jp/seek/SeekTop"
+    }
+  ]
+}
