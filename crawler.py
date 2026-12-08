@@ -1,137 +1,229 @@
 import csv
 import json
+import re
+import time
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urljoin
 from urllib.request import Request, urlopen
 
+TARGET_SITE_URL = "https://jrecin.jst.go.jp/seek/SeekTop"
+SEARCH_ENDPOINT = "https://jrecin.jst.go.jp/seek/SeekJorSearch"
+USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) SandboxCourseCrawler/1.0"
 
-class _SimpleHTMLTableParser(HTMLParser):
-    """Extracts text blocks and table/definition rows using Python's built-in parser."""
+
+class OptionExtractor(HTMLParser):
+    """Extracts <input type='checkbox'> options and adjacent <label> text from SeekTop."""
 
     def __init__(self):
         super().__init__()
-        self.in_target = False
-        self.current_tag = None
-        self.rows = []
+        self.inputs = {}        # id -> {"name": ..., "value": ...}
+        self.labels = {}        # for_id -> text
+        self._current_for = None
         self._buf = []
 
     def handle_starttag(self, tag, attrs):
-        if tag in ("th", "td", "dt", "dd", "h2", "h3", "a", "li", "p"):
-            self.in_target = True
-            self.current_tag = tag
-            self._buf = []
+        attr_dict = dict(attrs)
+        if tag == "input" and attr_dict.get("type") == "checkbox":
+            input_id = attr_dict.get("id", "")
+            name = attr_dict.get("name", "")
+            value = attr_dict.get("value", "")
+            if input_id and name and value:
+                self.inputs[input_id] = {"name": name, "value": value}
+        elif tag == "label":
+            for_id = attr_dict.get("for")
+            if for_id:
+                self._current_for = for_id
+                self._buf = []
 
     def handle_endtag(self, tag):
-        if self.in_target and tag == self.current_tag:
+        if tag == "label" and self._current_for:
             text = " ".join("".join(self._buf).split())
             if text:
-                self.rows.append((tag, text))
-            self.in_target = False
-            self.current_tag = None
+                self.labels[self._current_for] = text
+            self._current_for = None
             self._buf = []
 
     def handle_data(self, data):
-        if self.in_target:
+        if self._current_for:
+            self._buf.append(data)
+
+    def get_grouped_options(self) -> dict:
+        grouped = {"job_type": [], "location": [], "research_field": []}
+        for input_id, info in self.inputs.items():
+            label = self.labels.get(input_id, "").strip()
+            if not label:
+                continue
+            name = info["name"].lower()
+            entry = {"label": label, "param": info["name"], "value": info["value"]}
+            if "jobkind" in name:
+                grouped["job_type"].append(entry)
+            elif "prefecture" in name or "area" in name:
+                grouped["location"].append(entry)
+            elif "field" in name or "bg" in name or "sm" in name:
+                grouped["research_field"].append(entry)
+        return grouped
+
+
+class SearchResultsParser(HTMLParser):
+    """Extracts detail page links (SeekJorDetail) from SeekJorSearch HTML."""
+
+    def __init__(self, base_url: str):
+        super().__init__()
+        self.base_url = base_url
+        self.links = []
+        self._seen = set()
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            href = dict(attrs).get("href", "")
+            if "SeekJorDetail" in href:
+                full_url = urljoin(self.base_url, href)
+                if full_url not in self._seen:
+                    self._seen.add(full_url)
+                    self.links.append(full_url)
+
+
+class DetailPageParser(HTMLParser):
+    """Extracts title and <th>/<td> or <dt>/<dd> key-value pairs from a SeekJorDetail page."""
+
+    def __init__(self):
+        super().__init__()
+        self.title = ""
+        self.pairs = {}
+        self._capture_tag = None
+        self._buf = []
+        self._last_header = ""
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("h1", "h2", "th", "td", "dt", "dd"):
+            self._capture_tag = tag
+            self._buf = []
+
+    def handle_endtag(self, tag):
+        if self._capture_tag == tag:
+            text = " ".join("".join(self._buf).split())
+            if text:
+                if tag in ("h1", "h2") and not self.title:
+                    self.title = text
+                elif tag in ("th", "dt"):
+                    self._last_header = text
+                elif tag in ("td", "dd") and self._last_header:
+                    self.pairs[self._last_header] = text
+                    self._last_header = ""
+            self._capture_tag = None
+            self._buf = []
+
+    def handle_data(self, data):
+        if self._capture_tag:
             self._buf.append(data)
 
 
-def build_search_url(base_url: str, job_type: str = "", location: str = "", research_field: str = "") -> str:
-    """Appends non-empty query parameters to a sandbox URL."""
-    params = {}
-    if job_type:
-        params["job_type"] = job_type
-    if location:
-        params["location"] = location
-    if research_field:
-        params["research_field"] = research_field
-    if not params:
-        return base_url
-    sep = "&" if "?" in base_url else "?"
-    return f"{base_url}{sep}{urlencode(params)}"
-
-
-def fetch_page_html(url: str) -> str:
-    """Fetches HTML using only Python's standard library."""
-    req = Request(url, headers={"User-Agent": "Mozilla/5.0 (JuniorHighSandboxCrawler/1.0)"})
-    with urlopen(req, timeout=15) as resp:
+def fetch_html(url: str) -> str:
+    req = Request(url, headers={"User-Agent": USER_AGENT})
+    with urlopen(req, timeout=20) as resp:
         raw = resp.read()
-    for enc in ("utf-8", "cp932", "euc-jp", "latin-1"):
+    for encoding in ("utf-8", "cp932", "euc-jp"):
         try:
-            return raw.decode(enc)
+            return raw.decode(encoding)
         except UnicodeDecodeError:
             continue
     return raw.decode("utf-8", errors="replace")
 
 
-def parse_jobs_from_html(html: str, source_url: str, filters: dict) -> list[dict]:
-    """
-    Parses extracted text pairs into structured job records.
-    Students can adjust field keywords here for a new sandbox site.
-    """
-    parser = _SimpleHTMLTableParser()
-    parser.feed(html)
+def pick_field(pairs: dict, keywords: list[str], default: str = "N/A") -> str:
+    for header, value in pairs.items():
+        if any(kw in header for kw in keywords):
+            return value
+    return default
+
+
+def build_search_url(params_list: list[tuple[str, str]]) -> str:
+    base_params = [("fn", "0"), ("ln", "0")] + params_list
+    return f"{SEARCH_ENDPOINT}?{urlencode(base_params)}"
+
+
+def prompt_selection(title: str, items: list[dict]) -> list[tuple[str, str]]:
+    if not items:
+        return []
+    print(f"\n--- {title} ---")
+    for idx, item in enumerate(items[:25], start=1):
+        print(f"  {idx}. {item['label']} ({item['param']}={item['value']})")
+    raw = input("Enter numbers separated by commas (or press Enter for all): ").strip()
+    if not raw:
+        return []
+    chosen = []
+    for part in raw.split(","):
+        part = part.strip()
+        if part.isdigit():
+            i = int(part) - 1
+            if 0 <= i < len(items[:25]):
+                chosen.append((items[i]["param"], items[i]["value"]))
+    return chosen
+
+
+def main():
+    print(f"Target Website: {TARGET_SITE_URL}")
+    print("Step 1: Reading built-in search parameters from SeekTop...")
+    top_html = fetch_html(TARGET_SITE_URL)
+
+    opt_parser = OptionExtractor()
+    opt_parser.feed(top_html)
+    options = opt_parser.get_grouped_options()
+
+    selected_params = []
+    selected_params.extend(prompt_selection("職種 (Job Category)", options["job_type"]))
+    selected_params.extend(prompt_selection("勤務地 (Location)", options["location"]))
+
+    # Optional keyword/code filter for 研究分野 (since its tree loads dynamically via JS)
+    field_code = input("\nOptional Research Field code (e.g., 00001) or press Enter to skip: ").strip()
+    if field_code:
+        selected_params.append(("bg", field_code))
+
+    max_jobs_raw = input("Max job postings to fetch (default 10): ").strip()
+    max_jobs = int(max_jobs_raw) if max_jobs_raw.isdigit() else 10
+
+    search_url = build_search_url(selected_params)
+    print(f"\nStep 2: Crawling search results -> {search_url}")
+    results_html = fetch_html(search_url)
+
+    res_parser = SearchResultsParser(search_url)
+    res_parser.feed(results_html)
+    detail_urls = res_parser.links[:max_jobs]
+    print(f"Found {len(res_parser.links)} postings; fetching details for {len(detail_urls)}...")
 
     records = []
-    current = {
-        "title": "Sandbox Job Posting",
-        "institution": "University Sandbox",
-        "job_type": filters.get("job_type") or "General",
-        "location": filters.get("location") or "Japan",
-        "research_field": filters.get("research_field") or "Interdisciplinary",
-        "salary": "See posting details",
-        "conditions": "See posting details",
-        "requirements": "See posting details",
-        "url": source_url,
-    }
+    for idx, d_url in enumerate(detail_urls, start=1):
+        print(f"  [{idx}/{len(detail_urls)}] {d_url}")
+        detail_html = fetch_html(d_url)
+        dp = DetailPageParser()
+        dp.feed(detail_html)
 
-    label_map = {
-        "institution": ("機関名", "大学名", "institution", "university"),
-        "salary": ("給与", "年収", "salary"),
-        "conditions": ("勤務形態", "待遇", "条件", "conditions"),
-        "requirements": ("応募資格", "資格", "requirements"),
-    }
+        record = {
+            "title": dp.title or f"Job Posting #{idx}",
+            "institution": pick_field(dp.pairs, ["機関名", "大学名", "Institution"]),
+            "job_type": pick_field(dp.pairs, ["職種", "Job type"]),
+            "location": pick_field(dp.pairs, ["勤務地", "Work location"]),
+            "research_field": pick_field(dp.pairs, ["研究分野", "Research field"]),
+            "salary": pick_field(dp.pairs, ["給与", "年収", "Salary"]),
+            "conditions": pick_field(dp.pairs, ["勤務形態", "待遇", "条件", "Employment status"]),
+            "requirements": pick_field(dp.pairs, ["応募資格", "Qualifications"]),
+            "url": d_url,
+        }
+        records.append(record)
+        time.sleep(0.5)  # Polite pause between requests
 
-    last_header = ""
-    for tag, text in parser.rows:
-        if tag in ("th", "dt"):
-            last_header = text.lower()
-        elif tag in ("td", "dd") and last_header:
-            for field, keys in label_map.items():
-                if any(k.lower() in last_header for k in keys):
-                    current[field] = text
-            last_header = ""
-        elif tag in ("h2", "h3") and len(text) > 3:
-            if current.get("_has_data"):
-                current.pop("_has_data", None)
-                records.append(current)
-                current = {
-                    "title": text,
-                    "institution": "University Sandbox",
-                    "job_type": filters.get("job_type") or "General",
-                    "location": filters.get("location") or "Japan",
-                    "research_field": filters.get("research_field") or "Interdisciplinary",
-                    "salary": "See posting details",
-                    "conditions": "See posting details",
-                    "requirements": "See posting details",
-                    "url": source_url,
-                }
-            else:
-                current["title"] = text
-            current["_has_data"] = True
-
-    current.pop("_has_data", None)
-    if not records:
-        records.append(current)
-    return records
-
-
-def save_outputs(records: list[dict], json_path: str = "data/jobs.json", csv_path: str = "data/jobs.csv") -> None:
-    out_json = Path(json_path)
+    # Save JSON (used by index.html on GitHub Pages) and CSV
+    out_json = Path("data/jobs.json")
     out_json.parent.mkdir(parents=True, exist_ok=True)
-    out_json.write_text(json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8")
+    payload = {
+        "source_site": TARGET_SITE_URL,
+        "search_url": search_url,
+        "jobs": records,
+    }
+    out_json.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    out_csv = Path(csv_path)
+    out_csv = Path("data/jobs.csv")
     fieldnames = [
         "title",
         "institution",
@@ -144,33 +236,11 @@ def save_outputs(records: list[dict], json_path: str = "data/jobs.json", csv_pat
         "url",
     ]
     with out_csv.open("w", newline="", encoding="utf-8-sig") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames, extrasaction="ignore")
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(records)
 
-
-def main():
-    print("=== Sandbox Job Crawler (Zero Dependencies) ===")
-    base_url = input("Enter sandbox URL: ").strip()
-    job_type = input("Job Type / 職種 (optional, press Enter to skip): ").strip()
-    location = input("Location / 勤務地 (optional, press Enter to skip): ").strip()
-    research_field = input("Research Field / 研究分野 (optional, press Enter to skip): ").strip()
-
-    target_url = build_search_url(base_url, job_type, location, research_field)
-    print(f"Fetching: {target_url}")
-
-    html = fetch_page_html(target_url)
-    records = parse_jobs_from_html(
-        html,
-        source_url=target_url,
-        filters={
-            "job_type": job_type,
-            "location": location,
-            "research_field": research_field,
-        },
-    )
-    save_outputs(records)
-    print(f"Saved {len(records)} record(s) to data/jobs.json and data/jobs.csv")
+    print(f"\nDone! Saved {len(records)} jobs to data/jobs.json and data/jobs.csv.")
 
 
 if __name__ == "__main__":
