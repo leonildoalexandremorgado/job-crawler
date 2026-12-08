@@ -1,6 +1,6 @@
 import csv
 import json
-import re
+import os
 import time
 from html.parser import HTMLParser
 from pathlib import Path
@@ -42,8 +42,6 @@ FALLBACK_OPTIONS = {
 
 
 class OptionExtractor(HTMLParser):
-    """Extracts checkbox options and <label> text from SeekTop."""
-
     def __init__(self):
         super().__init__()
         self.inputs = {}
@@ -160,7 +158,7 @@ class DetailPageParser(HTMLParser):
 
 def fetch_html(url: str) -> str:
     req = Request(url, headers={"User-Agent": USER_AGENT})
-    with urlopen(req, timeout=20) as resp:
+    with urlopen(req, timeout=25) as resp:
         raw = resp.read()
     for enc in ("utf-8", "cp932", "euc-jp"):
         try:
@@ -182,21 +180,26 @@ def build_search_url(params_list: list[tuple[str, str]]) -> str:
     return f"{SEARCH_ENDPOINT}?{urlencode(query)}"
 
 
-def choose_from_list(title: str, items: list[dict], selected_labels: list[str]) -> list[tuple[str, str]]:
-    print(f"\n=== {title} ===")
-    for i, item in enumerate(items, start=1):
-        print(f"  {i:2d}. {item['label']} ({item['param']}={item['value']})")
-    raw = input("Pick numbers separated by commas (Enter = skip): ").strip()
-    if not raw:
+def resolve_selection(items: list[dict], raw_input: str, selected_labels: list[str]) -> list[tuple[str, str]]:
+    if not raw_input:
         return []
     chosen = []
-    for token in raw.split(","):
+    for token in raw_input.split(","):
         token = token.strip()
+        if not token:
+            continue
         if token.isdigit():
             idx = int(token) - 1
             if 0 <= idx < len(items):
                 chosen.append((items[idx]["param"], items[idx]["value"]))
                 selected_labels.append(items[idx]["label"])
+                continue
+        # Also allow matching by code (e.g., 00013) or label substring (e.g., Tokyo / 助教)
+        for item in items:
+            if token == item["value"] or token.lower() in item["label"].lower():
+                chosen.append((item["param"], item["value"]))
+                selected_labels.append(item["label"])
+                break
     return chosen
 
 
@@ -211,29 +214,42 @@ def main():
     Path("data/options.json").write_text(
         json.dumps(options, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    print("Saved all available toggles to data/options.json")
+
+    non_interactive = os.getenv("GITHUB_ACTIONS") == "true"
+
+    if non_interactive:
+        job_raw = os.getenv("CRAWL_JOB_TYPE", "").strip()
+        loc_raw = os.getenv("CRAWL_LOCATION", "").strip()
+        field_raw = os.getenv("CRAWL_RESEARCH_FIELD", "").strip()
+        max_jobs_raw = os.getenv("CRAWL_MAX_JOBS", "10").strip()
+    else:
+        for title, items in [
+            ("職種 (Position)", options["job_type"]),
+            ("勤務地 (Location)", options["location"]),
+            ("研究分野 (Research Field)", options["research_field"]),
+        ]:
+            print(f"\n=== {title} ===")
+            for i, item in enumerate(items, start=1):
+                print(f"  {i:2d}. {item['label']} ({item['param']}={item['value']})")
+        job_raw = input("\n職種 numbers/keywords (Enter = all): ").strip()
+        loc_raw = input("勤務地 numbers/keywords (Enter = all): ").strip()
+        field_raw = input("研究分野 numbers/keywords (Enter = all): ").strip()
+        max_jobs_raw = input("Max job postings to fetch (default 10): ").strip()
 
     params = []
     chosen_job_labels = []
     chosen_loc_labels = []
     chosen_field_labels = []
 
-    params.extend(choose_from_list("職種 (Position / Job Category)", options["job_type"], chosen_job_labels))
-    params.extend(choose_from_list("勤務地 (Location)", options["location"], chosen_loc_labels))
-    params.extend(choose_from_list("研究分野 (Research Field)", options["research_field"], chosen_field_labels))
+    params.extend(resolve_selection(options["job_type"], job_raw, chosen_job_labels))
+    params.extend(resolve_selection(options["location"], loc_raw, chosen_loc_labels))
+    params.extend(resolve_selection(options["research_field"], field_raw, chosen_field_labels))
 
-    custom_field_code = input("\nOptional custom Research Field code (e.g., 00003) or Enter: ").strip()
-    if custom_field_code:
-        params.append(("bg", custom_field_code))
-        chosen_field_labels.append(f"Field Code {custom_field_code}")
-
-    max_jobs_raw = input("How many job detail pages to fetch? (default 10): ").strip()
     max_jobs = int(max_jobs_raw) if max_jobs_raw.isdigit() else 10
-
     search_url = build_search_url(params)
-    print(f"\nSearching: {search_url}")
-    results_html = fetch_html(search_url)
+    print(f"Searching: {search_url}")
 
+    results_html = fetch_html(search_url)
     res_parser = SearchResultsParser(search_url)
     res_parser.feed(results_html)
     detail_urls = res_parser.links[:max_jobs]
@@ -289,7 +305,7 @@ def main():
         writer.writeheader()
         writer.writerows(records)
 
-    print(f"\nSaved {len(records)} jobs to data/jobs.json and data/jobs.csv.")
+    print(f"Saved {len(records)} jobs to data/jobs.json and data/jobs.csv.")
 
 
 if __name__ == "__main__":
