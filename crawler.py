@@ -9,29 +9,58 @@ from urllib.request import Request, urlopen
 
 TARGET_SITE_URL = "https://jrecin.jst.go.jp/seek/SeekTop"
 SEARCH_ENDPOINT = "https://jrecin.jst.go.jp/seek/SeekJorSearch"
-USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) SandboxCourseCrawler/1.0"
+USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) JuniorHighCrawler/1.0"
+
+FALLBACK_OPTIONS = {
+    "job_type": [
+        {"label": "教授 (Professor)", "param": "jobkind", "value": "00001"},
+        {"label": "准教授 (Associate Professor)", "param": "jobkind", "value": "00002"},
+        {"label": "講師 (Lecturer)", "param": "jobkind", "value": "00003"},
+        {"label": "助教 (Assistant Professor)", "param": "jobkind", "value": "00004"},
+        {"label": "研究員・ポスドク (Researcher / Postdoc)", "param": "jobkind", "value": "00005"},
+    ],
+    "location": [
+        {"label": "北海道 (Hokkaido)", "param": "prefecture", "value": "00001"},
+        {"label": "宮城県 (Miyagi)", "param": "prefecture", "value": "00004"},
+        {"label": "茨城県 (Ibaraki)", "param": "prefecture", "value": "00008"},
+        {"label": "東京都 (Tokyo)", "param": "prefecture", "value": "00013"},
+        {"label": "神奈川県 (Kanagawa)", "param": "prefecture", "value": "00014"},
+        {"label": "愛知県 (Aichi)", "param": "prefecture", "value": "00023"},
+        {"label": "京都府 (Kyoto)", "param": "prefecture", "value": "00026"},
+        {"label": "大阪府 (Osaka)", "param": "prefecture", "value": "00027"},
+        {"label": "兵庫県 (Hyogo)", "param": "prefecture", "value": "00028"},
+        {"label": "福岡県 (Fukuoka)", "param": "prefecture", "value": "00040"},
+    ],
+    "research_field": [
+        {"label": "人文学・社会科学 (Humanities & Social Sciences)", "param": "bg", "value": "00001"},
+        {"label": "理工学 (Science & Engineering)", "param": "bg", "value": "00002"},
+        {"label": "情報学 (Informatics)", "param": "bg", "value": "00003"},
+        {"label": "生命科学・医学 (Life Sciences & Medicine)", "param": "bg", "value": "00004"},
+        {"label": "農学・環境学 (Agriculture & Environmental Studies)", "param": "bg", "value": "00005"},
+    ],
+}
 
 
 class OptionExtractor(HTMLParser):
-    """Extracts <input type='checkbox'> options and adjacent <label> text from SeekTop."""
+    """Extracts checkbox options and <label> text from SeekTop."""
 
     def __init__(self):
         super().__init__()
-        self.inputs = {}        # id -> {"name": ..., "value": ...}
-        self.labels = {}        # for_id -> text
+        self.inputs = {}
+        self.labels = {}
         self._current_for = None
         self._buf = []
 
     def handle_starttag(self, tag, attrs):
-        attr_dict = dict(attrs)
-        if tag == "input" and attr_dict.get("type") == "checkbox":
-            input_id = attr_dict.get("id", "")
-            name = attr_dict.get("name", "")
-            value = attr_dict.get("value", "")
+        attr = dict(attrs)
+        if tag == "input" and attr.get("type") == "checkbox":
+            input_id = attr.get("id", "")
+            name = attr.get("name", "")
+            value = attr.get("value", "")
             if input_id and name and value:
                 self.inputs[input_id] = {"name": name, "value": value}
         elif tag == "label":
-            for_id = attr_dict.get("for")
+            for_id = attr.get("for")
             if for_id:
                 self._current_for = for_id
                 self._buf = []
@@ -48,26 +77,38 @@ class OptionExtractor(HTMLParser):
         if self._current_for:
             self._buf.append(data)
 
-    def get_grouped_options(self) -> dict:
+    def extract(self) -> dict:
         grouped = {"job_type": [], "location": [], "research_field": []}
+        seen = {"job_type": set(), "location": set(), "research_field": set()}
+
         for input_id, info in self.inputs.items():
             label = self.labels.get(input_id, "").strip()
             if not label:
                 continue
-            name = info["name"].lower()
-            entry = {"label": label, "param": info["name"], "value": info["value"]}
-            if "jobkind" in name:
-                grouped["job_type"].append(entry)
-            elif "prefecture" in name or "area" in name:
-                grouped["location"].append(entry)
-            elif "field" in name or "bg" in name or "sm" in name:
-                grouped["research_field"].append(entry)
+            name_l = info["name"].lower()
+            bucket = None
+            if "jobkind" in name_l:
+                bucket = "job_type"
+            elif "prefecture" in name_l or "area" in name_l:
+                bucket = "location"
+            elif "field" in name_l or "bg" in name_l or "sm" in name_l:
+                bucket = "research_field"
+
+            if bucket:
+                key = (label, info["name"], info["value"])
+                if key not in seen[bucket]:
+                    seen[bucket].add(key)
+                    grouped[bucket].append(
+                        {"label": label, "param": info["name"], "value": info["value"]}
+                    )
+
+        for bucket, defaults in FALLBACK_OPTIONS.items():
+            if not grouped[bucket]:
+                grouped[bucket] = defaults
         return grouped
 
 
 class SearchResultsParser(HTMLParser):
-    """Extracts detail page links (SeekJorDetail) from SeekJorSearch HTML."""
-
     def __init__(self, base_url: str):
         super().__init__()
         self.base_url = base_url
@@ -85,8 +126,6 @@ class SearchResultsParser(HTMLParser):
 
 
 class DetailPageParser(HTMLParser):
-    """Extracts title and <th>/<td> or <dt>/<dd> key-value pairs from a SeekJorDetail page."""
-
     def __init__(self):
         super().__init__()
         self.title = ""
@@ -123,9 +162,9 @@ def fetch_html(url: str) -> str:
     req = Request(url, headers={"User-Agent": USER_AGENT})
     with urlopen(req, timeout=20) as resp:
         raw = resp.read()
-    for encoding in ("utf-8", "cp932", "euc-jp"):
+    for enc in ("utf-8", "cp932", "euc-jp"):
         try:
-            return raw.decode(encoding)
+            return raw.decode(enc)
         except UnicodeDecodeError:
             continue
     return raw.decode("utf-8", errors="replace")
@@ -139,108 +178,118 @@ def pick_field(pairs: dict, keywords: list[str], default: str = "N/A") -> str:
 
 
 def build_search_url(params_list: list[tuple[str, str]]) -> str:
-    base_params = [("fn", "0"), ("ln", "0")] + params_list
-    return f"{SEARCH_ENDPOINT}?{urlencode(base_params)}"
+    query = [("fn", "0"), ("ln", "0")] + params_list
+    return f"{SEARCH_ENDPOINT}?{urlencode(query)}"
 
 
-def prompt_selection(title: str, items: list[dict]) -> list[tuple[str, str]]:
-    if not items:
-        return []
-    print(f"\n--- {title} ---")
-    for idx, item in enumerate(items[:25], start=1):
-        print(f"  {idx}. {item['label']} ({item['param']}={item['value']})")
-    raw = input("Enter numbers separated by commas (or press Enter for all): ").strip()
+def choose_from_list(title: str, items: list[dict], selected_labels: list[str]) -> list[tuple[str, str]]:
+    print(f"\n=== {title} ===")
+    for i, item in enumerate(items, start=1):
+        print(f"  {i:2d}. {item['label']} ({item['param']}={item['value']})")
+    raw = input("Pick numbers separated by commas (Enter = skip): ").strip()
     if not raw:
         return []
     chosen = []
-    for part in raw.split(","):
-        part = part.strip()
-        if part.isdigit():
-            i = int(part) - 1
-            if 0 <= i < len(items[:25]):
-                chosen.append((items[i]["param"], items[i]["value"]))
+    for token in raw.split(","):
+        token = token.strip()
+        if token.isdigit():
+            idx = int(token) - 1
+            if 0 <= idx < len(items):
+                chosen.append((items[idx]["param"], items[idx]["value"]))
+                selected_labels.append(items[idx]["label"])
     return chosen
 
 
 def main():
-    print(f"Target Website: {TARGET_SITE_URL}")
-    print("Step 1: Reading built-in search parameters from SeekTop...")
+    Path("data").mkdir(exist_ok=True)
+    print(f"Fetching options from {TARGET_SITE_URL} ...")
     top_html = fetch_html(TARGET_SITE_URL)
-
     opt_parser = OptionExtractor()
     opt_parser.feed(top_html)
-    options = opt_parser.get_grouped_options()
+    options = opt_parser.extract()
 
-    selected_params = []
-    selected_params.extend(prompt_selection("職種 (Job Category)", options["job_type"]))
-    selected_params.extend(prompt_selection("勤務地 (Location)", options["location"]))
+    Path("data/options.json").write_text(
+        json.dumps(options, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    print("Saved all available toggles to data/options.json")
 
-    # Optional keyword/code filter for 研究分野 (since its tree loads dynamically via JS)
-    field_code = input("\nOptional Research Field code (e.g., 00001) or press Enter to skip: ").strip()
-    if field_code:
-        selected_params.append(("bg", field_code))
+    params = []
+    chosen_job_labels = []
+    chosen_loc_labels = []
+    chosen_field_labels = []
 
-    max_jobs_raw = input("Max job postings to fetch (default 10): ").strip()
+    params.extend(choose_from_list("職種 (Position / Job Category)", options["job_type"], chosen_job_labels))
+    params.extend(choose_from_list("勤務地 (Location)", options["location"], chosen_loc_labels))
+    params.extend(choose_from_list("研究分野 (Research Field)", options["research_field"], chosen_field_labels))
+
+    custom_field_code = input("\nOptional custom Research Field code (e.g., 00003) or Enter: ").strip()
+    if custom_field_code:
+        params.append(("bg", custom_field_code))
+        chosen_field_labels.append(f"Field Code {custom_field_code}")
+
+    max_jobs_raw = input("How many job detail pages to fetch? (default 10): ").strip()
     max_jobs = int(max_jobs_raw) if max_jobs_raw.isdigit() else 10
 
-    search_url = build_search_url(selected_params)
-    print(f"\nStep 2: Crawling search results -> {search_url}")
+    search_url = build_search_url(params)
+    print(f"\nSearching: {search_url}")
     results_html = fetch_html(search_url)
 
     res_parser = SearchResultsParser(search_url)
     res_parser.feed(results_html)
     detail_urls = res_parser.links[:max_jobs]
-    print(f"Found {len(res_parser.links)} postings; fetching details for {len(detail_urls)}...")
+    print(f"Found {len(res_parser.links)} postings; fetching {len(detail_urls)} detail pages...")
 
     records = []
-    for idx, d_url in enumerate(detail_urls, start=1):
-        print(f"  [{idx}/{len(detail_urls)}] {d_url}")
-        detail_html = fetch_html(d_url)
+    for idx, url in enumerate(detail_urls, start=1):
+        print(f"  [{idx}/{len(detail_urls)}] {url}")
+        detail_html = fetch_html(url)
         dp = DetailPageParser()
         dp.feed(detail_html)
 
-        record = {
-            "title": dp.title or f"Job Posting #{idx}",
+        job_type_val = pick_field(dp.pairs, ["職種", "Job type"])
+        if job_type_val == "N/A" and chosen_job_labels:
+            job_type_val = ", ".join(chosen_job_labels)
+
+        loc_val = pick_field(dp.pairs, ["勤務地", "Work location"])
+        if loc_val == "N/A" and chosen_loc_labels:
+            loc_val = ", ".join(chosen_loc_labels)
+
+        field_val = pick_field(dp.pairs, ["研究分野", "Research field"])
+        if field_val == "N/A" and chosen_field_labels:
+            field_val = ", ".join(chosen_field_labels)
+
+        records.append({
+            "title": dp.title or f"Posting #{idx}",
             "institution": pick_field(dp.pairs, ["機関名", "大学名", "Institution"]),
-            "job_type": pick_field(dp.pairs, ["職種", "Job type"]),
-            "location": pick_field(dp.pairs, ["勤務地", "Work location"]),
-            "research_field": pick_field(dp.pairs, ["研究分野", "Research field"]),
+            "job_type": job_type_val,
+            "location": loc_val,
+            "research_field": field_val,
             "salary": pick_field(dp.pairs, ["給与", "年収", "Salary"]),
             "conditions": pick_field(dp.pairs, ["勤務形態", "待遇", "条件", "Employment status"]),
             "requirements": pick_field(dp.pairs, ["応募資格", "Qualifications"]),
-            "url": d_url,
-        }
-        records.append(record)
-        time.sleep(0.5)  # Polite pause between requests
+            "url": url,
+        })
+        time.sleep(0.5)
 
-    # Save JSON (used by index.html on GitHub Pages) and CSV
-    out_json = Path("data/jobs.json")
-    out_json.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "source_site": TARGET_SITE_URL,
         "search_url": search_url,
         "jobs": records,
     }
-    out_json.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    Path("data/jobs.json").write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
 
-    out_csv = Path("data/jobs.csv")
     fieldnames = [
-        "title",
-        "institution",
-        "job_type",
-        "location",
-        "research_field",
-        "salary",
-        "conditions",
-        "requirements",
-        "url",
+        "title", "institution", "job_type", "location", "research_field",
+        "salary", "conditions", "requirements", "url",
     ]
-    with out_csv.open("w", newline="", encoding="utf-8-sig") as f:
+    with Path("data/jobs.csv").open("w", newline="", encoding="utf-8-sig") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(records)
 
-    print(f"\nDone! Saved {len(records)} jobs to data/jobs.json and data/jobs.csv.")
+    print(f"\nSaved {len(records)} jobs to data/jobs.json and data/jobs.csv.")
 
 
 if __name__ == "__main__":
