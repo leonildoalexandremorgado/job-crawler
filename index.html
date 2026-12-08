@@ -32,6 +32,7 @@
       margin-top: 0.6rem;
       font-size: 0.85rem;
       color: var(--muted);
+      word-break: break-all;
     }
     .source-bar code {
       background: #f1f5f9;
@@ -40,7 +41,7 @@
       color: var(--ink);
     }
     main {
-      max-width: 1060px;
+      max-width: 1080px;
       margin: 1.5rem auto;
       padding: 0 1.25rem 3rem;
     }
@@ -53,7 +54,7 @@
     }
     .filters-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
       gap: 1rem;
     }
     .filter-group h2 {
@@ -63,16 +64,43 @@
     .toggle-list {
       display: flex;
       flex-direction: column;
-      gap: 0.4rem;
+      gap: 0.35rem;
       max-height: 220px;
       overflow-y: auto;
+      padding-right: 0.25rem;
     }
     .toggle-item {
       display: flex;
       align-items: center;
       gap: 0.5rem;
-      font-size: 0.88rem;
+      font-size: 0.87rem;
       cursor: pointer;
+    }
+    .custom-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+      margin-top: 1rem;
+      padding-top: 0.9rem;
+      border-top: 1px solid var(--border);
+    }
+    input[type="text"] {
+      flex: 1;
+      min-width: 220px;
+      padding: 0.5rem 0.75rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.9rem;
+    }
+    .url-box {
+      margin-top: 0.75rem;
+      font-size: 0.82rem;
+      color: var(--muted);
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.6rem 0.75rem;
+      word-break: break-all;
     }
     .toolbar {
       display: flex;
@@ -90,6 +118,8 @@
       padding: 0.55rem 0.95rem;
       font-size: 0.9rem;
       cursor: pointer;
+      text-decoration: none;
+      display: inline-block;
     }
     button.secondary {
       background: #e2e8f0;
@@ -121,9 +151,9 @@
 <body>
   <header>
     <h1>University Job Board Crawler Dashboard</h1>
-    <p>Toggle parameters extracted from the portal and export matching records to CSV.</p>
+    <p>Toggle positions, locations, and research fields, filter crawled results, or open a custom search URL.</p>
     <div class="source-bar">
-      Target Site: <code id="source-site">https://jrecin.jst.go.jp/seek/SeekTop</code>
+      Target Portal: <code id="source-site">https://jrecin.jst.go.jp/seek/SeekTop</code>
     </div>
   </header>
 
@@ -131,7 +161,7 @@
     <section class="panel">
       <div class="filters-grid">
         <div class="filter-group">
-          <h2>職種 (Job Category)</h2>
+          <h2>職種 (Position / Job Category)</h2>
           <div id="filter-job_type" class="toggle-list"></div>
         </div>
         <div class="filter-group">
@@ -143,10 +173,19 @@
           <div id="filter-research_field" class="toggle-list"></div>
         </div>
       </div>
+
+      <div class="custom-row">
+        <input id="keyword-input" type="text" placeholder="Type custom position, location, or research field..." />
+        <button id="open-search-btn" type="button">Open Filtered Search on Portal</button>
+      </div>
+
+      <div class="url-box">
+        Generated Search URL: <span id="generated-url">https://jrecin.jst.go.jp/seek/SeekJorSearch?fn=0&amp;ln=0</span>
+      </div>
     </section>
 
     <div class="toolbar">
-      <div id="status-count">Loading crawled postings...</div>
+      <div id="status-count">Loading postings...</div>
       <div style="display:flex; gap:0.5rem;">
         <button id="clear-btn" class="secondary" type="button">Clear Toggles</button>
         <button id="csv-btn" type="button">Download CSV</button>
@@ -158,50 +197,12 @@
 
   <script>
     let allJobs = [];
-    const activeFilters = {
-      job_type: new Set(),
-      location: new Set(),
-      research_field: new Set()
+    let optionCatalog = { job_type: [], location: [], research_field: [] };
+    const selectedOptions = {
+      job_type: [],
+      location: [],
+      research_field: []
     };
-
-    function uniqueValues(items, key) {
-      return [...new Set(items.map(x => x[key]).filter(Boolean))];
-    }
-
-    function renderToggles(containerId, key, values) {
-      const box = document.getElementById(containerId);
-      box.innerHTML = "";
-      values.forEach(val => {
-        const label = document.createElement("label");
-        label.className = "toggle-item";
-
-        const cb = document.createElement("input");
-        cb.type = "checkbox";
-        cb.addEventListener("change", () => {
-          if (cb.checked) activeFilters[key].add(val);
-          else activeFilters[key].delete(val);
-          renderJobs();
-        });
-
-        const span = document.createElement("span");
-        span.textContent = val;
-
-        label.appendChild(cb);
-        label.appendChild(span);
-        box.appendChild(label);
-      });
-    }
-
-    function getFilteredJobs() {
-      return allJobs.filter(job => {
-        for (const key of Object.keys(activeFilters)) {
-          if (activeFilters[key].size > 0 && !activeFilters[key].has(job[key])) {
-            return false;
-          }
-        }
-        return true;
-      });
-    }
 
     function escapeHtml(str) {
       return String(str ?? "")
@@ -211,15 +212,80 @@
         .replaceAll('"', "&quot;");
     }
 
+    function updateSearchUrlPreview() {
+      const params = new URLSearchParams();
+      params.set("fn", "0");
+      params.set("ln", "0");
+      ["job_type", "location", "research_field"].forEach(cat => {
+        selectedOptions[cat].forEach(opt => {
+          if (opt.param && opt.value) params.append(opt.param, opt.value);
+        });
+      });
+      const fullUrl = `https://jrecin.jst.go.jp/seek/SeekJorSearch?${params.toString()}`;
+      document.getElementById("generated-url").textContent = fullUrl;
+      return fullUrl;
+    }
+
+    function renderOptionGroup(containerId, category, items) {
+      const box = document.getElementById(containerId);
+      box.innerHTML = "";
+      items.forEach(item => {
+        const labelEl = document.createElement("label");
+        labelEl.className = "toggle-item";
+
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.addEventListener("change", () => {
+          if (cb.checked) {
+            selectedOptions[category].push(item);
+          } else {
+            selectedOptions[category] = selectedOptions[category].filter(x => x.label !== item.label);
+          }
+          updateSearchUrlPreview();
+          renderJobs();
+        });
+
+        const span = document.createElement("span");
+        span.textContent = item.label;
+
+        labelEl.appendChild(cb);
+        labelEl.appendChild(span);
+        box.appendChild(labelEl);
+      });
+    }
+
+    function matchesCategory(jobValue, chosenList) {
+      if (!chosenList.length) return true;
+      const hay = String(jobValue ?? "").toLowerCase();
+      return chosenList.some(opt => {
+        const labelParts = opt.label.toLowerCase().split(/[()\s/・]+/).filter(Boolean);
+        return labelParts.some(part => part.length > 1 && hay.includes(part));
+      });
+    }
+
+    function getFilteredJobs() {
+      const kw = document.getElementById("keyword-input").value.trim().toLowerCase();
+      return allJobs.filter(job => {
+        if (!matchesCategory(job.job_type, selectedOptions.job_type)) return false;
+        if (!matchesCategory(job.location, selectedOptions.location)) return false;
+        if (!matchesCategory(job.research_field, selectedOptions.research_field)) return false;
+        if (kw) {
+          const blob = `${job.title} ${job.institution} ${job.job_type} ${job.location} ${job.research_field} ${job.salary} ${job.conditions} ${job.requirements}`.toLowerCase();
+          if (!blob.includes(kw)) return false;
+        }
+        return true;
+      });
+    }
+
     function renderJobs() {
       const filtered = getFilteredJobs();
       const container = document.getElementById("results");
       document.getElementById("status-count").textContent =
-        `Showing ${filtered.length} of ${allJobs.length} job entries`;
+        `Showing ${filtered.length} of ${allJobs.length} crawled job entries`;
 
       container.innerHTML = "";
       if (filtered.length === 0) {
-        container.innerHTML = `<div class="panel">No entries match the selected toggles.</div>`;
+        container.innerHTML = `<div class="panel">No crawled entries in data/jobs.json match these toggles yet. Run crawler.py with your selected options and commit data/jobs.json to fetch them.</div>`;
         return;
       }
 
@@ -229,12 +295,12 @@
         card.innerHTML = `
           <h3>${escapeHtml(job.title)}</h3>
           <div class="meta">${escapeHtml(job.institution)} · ${escapeHtml(job.location)}</div>
-          <div class="detail"><strong>職種 (Job Category):</strong> ${escapeHtml(job.job_type)}</div>
+          <div class="detail"><strong>職種 (Position):</strong> ${escapeHtml(job.job_type)}</div>
           <div class="detail"><strong>研究分野 (Research Field):</strong> ${escapeHtml(job.research_field)}</div>
           <div class="detail"><strong>給与 (Salary):</strong> ${escapeHtml(job.salary)}</div>
           <div class="detail"><strong>勤務条件 (Conditions):</strong> ${escapeHtml(job.conditions)}</div>
           <div class="detail"><strong>応募資格 (Requirements):</strong> ${escapeHtml(job.requirements)}</div>
-          ${job.url ? `<a href="${escapeHtml(job.url)}" target="_blank" rel="noopener">View Original Posting →</a>` : ""}
+          ${job.url ? `<a href="${escapeHtml(job.url)}" target="_blank" rel="noopener">Open Posting →</a>` : ""}
         `;
         container.appendChild(card);
       });
@@ -243,11 +309,11 @@
     function downloadCsv() {
       const rows = getFilteredJobs();
       const headers = ["title", "institution", "job_type", "location", "research_field", "salary", "conditions", "requirements", "url"];
-      const csvLines = [
+      const lines = [
         headers.join(","),
         ...rows.map(r => headers.map(h => `"${String(r[h] ?? "").replaceAll('"', '""')}"`).join(","))
       ];
-      const blob = new Blob(["\uFEFF" + csvLines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -256,29 +322,37 @@
       URL.revokeObjectURL(url);
     }
 
+    document.getElementById("keyword-input").addEventListener("input", renderJobs);
+    document.getElementById("open-search-btn").addEventListener("click", () => {
+      window.open(updateSearchUrlPreview(), "_blank", "noopener");
+    });
     document.getElementById("clear-btn").addEventListener("click", () => {
-      Object.values(activeFilters).forEach(set => set.clear());
+      selectedOptions.job_type = [];
+      selectedOptions.location = [];
+      selectedOptions.research_field = [];
+      document.getElementById("keyword-input").value = "";
       document.querySelectorAll('input[type="checkbox"]').forEach(cb => (cb.checked = false));
+      updateSearchUrlPreview();
       renderJobs();
     });
-
     document.getElementById("csv-btn").addEventListener("click", downloadCsv);
 
-    fetch("./data/jobs.json")
-      .then(res => res.json())
-      .then(payload => {
-        if (payload.source_site) {
-          document.getElementById("source-site").textContent = payload.source_site;
-        }
-        allJobs = Array.isArray(payload.jobs) ? payload.jobs : [];
-        renderToggles("filter-job_type", "job_type", uniqueValues(allJobs, "job_type"));
-        renderToggles("filter-location", "location", uniqueValues(allJobs, "location"));
-        renderToggles("filter-research_field", "research_field", uniqueValues(allJobs, "research_field"));
-        renderJobs();
-      })
-      .catch(() => {
-        document.getElementById("status-count").textContent = "Could not load ./data/jobs.json.";
-      });
+    Promise.all([
+      fetch("./data/options.json").then(r => r.ok ? r.json() : null).catch(() => null),
+      fetch("./data/jobs.json").then(r => r.ok ? r.json() : null).catch(() => null)
+    ]).then(([opts, jobsPayload]) => {
+      if (opts) optionCatalog = opts;
+      renderOptionGroup("filter-job_type", "job_type", optionCatalog.job_type || []);
+      renderOptionGroup("filter-location", "location", optionCatalog.location || []);
+      renderOptionGroup("filter-research_field", "research_field", optionCatalog.research_field || []);
+
+      if (jobsPayload?.source_site) {
+        document.getElementById("source-site").textContent = jobsPayload.source_site;
+      }
+      allJobs = Array.isArray(jobsPayload?.jobs) ? jobsPayload.jobs : [];
+      updateSearchUrlPreview();
+      renderJobs();
+    });
   </script>
 </body>
 </html>
