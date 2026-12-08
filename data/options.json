@@ -1,46 +1,126 @@
 {
   "job_type": [
     {
-      "label": "教授 (Professor)",
+      "label": "機関の長相当 (Head of institution)",
       "param": "jobkind",
-      "value": "00001"
+      "value": "00011"
     },
     {
-      "label": "准教授 (Associate Professor)",
+      "label": "教授相当 (Professor)",
       "param": "jobkind",
-      "value": "00002"
+      "value": "00012"
     },
     {
-      "label": "講師 (Lecturer)",
+      "label": "准教授相当 (Associate Professor)",
       "param": "jobkind",
-      "value": "00003"
+      "value": "00022"
     },
     {
-      "label": "助教 (Assistant Professor)",
+      "label": "講師相当 (Lecturer)",
       "param": "jobkind",
-      "value": "00004"
+      "value": "00023"
     },
     {
-      "label": "研究員・ポスドク (Researcher / Postdoc)",
+      "label": "助教相当 (Assistant Professor)",
       "param": "jobkind",
-      "value": "00005"
+      "value": "00014"
     },
     {
-      "label": "研究支援・URA・技術職員 (Research Support / URA / Technical)",
+      "label": "研究員・ポスドク相当 (Researcher / Postdoc)",
       "param": "jobkind",
-      "value": "00006"
+      "value": "00015"
     },
     {
-      "label": "教育関連・非常勤講師 (Adjunct / Part-time Lecturer)",
+      "label": "非常勤講師相当 (Part-time Lecturer)",
       "param": "jobkind",
-      "value": "00007"
+      "value": "00016"
+    },
+    {
+      "label": "研究・教育補助者相当 (Research / Teaching Assistant)",
+      "param": "jobkind",
+      "value": "00017"
+    },
+    {
+      "label": "研究管理者相当 (Research Administrator)",
+      "param": "jobkind",
+      "value": "00018"
+    },
+    {
+      "label": "研究開発・技術者相当 (R&D / Engineer)",
+      "param": "jobkind",
+      "value": "00019"
+    },
+    {
+      "label": "専門学校・小中高等の教員相当 (Vocational / K-12 Teacher)",
+      "param": "jobkind",
+      "value": "00020"
+    },
+    {
+      "label": "コミュニケーター相当 (Communicator)",
+      "param": "jobkind",
+      "value": "00021"
+    },
+    {
+      "label": "主任研究員相当 (Senior Researcher)",
+      "param": "jobkind",
+      "value": "00024"
+    },
+    {
+      "label": "企画系管理職（民間企業） (Planning manager, company)",
+      "param": "jobkind",
+      "value": "00025"
+    },
+    {
+      "label": "技術系管理職（民間企業） (Technical manager, company)",
+      "param": "jobkind",
+      "value": "00026"
+    },
+    {
+      "label": "営業系管理職（民間企業） (Sales manager, company)",
+      "param": "jobkind",
+      "value": "00027"
+    },
+    {
+      "label": "事務系管理職（民間企業） (Office manager, company)",
+      "param": "jobkind",
+      "value": "00028"
+    },
+    {
+      "label": "企画系スタッフ（民間企業） (Planning staff, company)",
+      "param": "jobkind",
+      "value": "00029"
+    },
+    {
+      "label": "技術系スタッフ（民間企業） (Technical staff, company)",
+      "param": "jobkind",
+      "value": "00030"
+    },
+    {
+      "label": "営業系スタッフ（民間企業） (Sales staff, company)",
+      "param": "jobkind",
+      "value": "00031"
+    },
+    {
+      "label": "その他スタッフ（民間企業） (Other staff, company)",
+      "param": "jobkind",
+      "value": "00033"
+    },
+    {
+      "label": "その他 (Other)",
+      "param": "jobkind",
+      "value": "99999"
     }
   ],
   "location": [
     {
       "label": "北海道 (Hokkaido)",
-      "param": "prefecture",
+      "param": "area",
       "value": "00001"
+    },
+    {
+      "label": "東北 (Tohoku region)",
+      "param": "area",
+      "value": "00002"
     },
     {
       "label": "青森県 (Aomori)",
@@ -71,6 +151,11 @@
       "label": "福島県 (Fukushima)",
       "param": "prefecture",
       "value": "00007"
+    },
+    {
+      "label": "関東 (Kanto region)",
+      "param": "area",
+      "value": "00003"
     },
     {
       "label": "茨城県 (Ibaraki)",
@@ -108,6 +193,11 @@
       "value": "00014"
     },
     {
+      "label": "北陸・甲信越 (Hokuriku-Koshinetsu region)",
+      "param": "area",
+      "value": "00004"
+    },
+    {
       "label": "新潟県 (Niigata)",
       "param": "prefecture",
       "value": "00015"
@@ -138,6 +228,11 @@
       "value": "00020"
     },
     {
+      "label": "東海 (Tokai region)",
+      "param": "area",
+      "value": "00005"
+    },
+    {
       "label": "岐阜県 (Gifu)",
       "param": "prefecture",
       "value": "00021"
@@ -156,6 +251,11 @@
       "label": "三重県 (Mie)",
       "param": "prefecture",
       "value": "00024"
+    },
+    {
+      "label": "近畿 (Kinki region)",
+      "param": "area",
+      "value": "00006"
     },
     {
       "label": "滋賀県 (Shiga)",
@@ -188,6 +288,11 @@
       "value": "00030"
     },
     {
+      "label": "中国 (Chugoku region)",
+      "param": "area",
+      "value": "00007"
+    },
+    {
       "label": "鳥取県 (Tottori)",
       "param": "prefecture",
       "value": "00031"
@@ -213,6 +318,11 @@
       "value": "00035"
     },
     {
+      "label": "四国 (Shikoku region)",
+      "param": "area",
+      "value": "00008"
+    },
+    {
       "label": "徳島県 (Tokushima)",
       "param": "prefecture",
       "value": "00036"
@@ -231,6 +341,11 @@
       "label": "高知県 (Kochi)",
       "param": "prefecture",
       "value": "00039"
+    },
+    {
+      "label": "九州・沖縄 (Kyushu-Okinawa region)",
+      "param": "area",
+      "value": "00009"
     },
     {
       "label": "福岡県 (Fukuoka)",
@@ -271,63 +386,12 @@
       "label": "沖縄県 (Okinawa)",
       "param": "prefecture",
       "value": "00047"
+    },
+    {
+      "label": "その他 (Other)",
+      "param": "area",
+      "value": "99999"
     }
   ],
-  "research_field": [
-    {
-      "label": "人文学 (Humanities)",
-      "param": "bg",
-      "value": "00001"
-    },
-    {
-      "label": "社会科学 (Social Sciences)",
-      "param": "bg",
-      "value": "00002"
-    },
-    {
-      "label": "総合理工 (Interdisciplinary Science & Engineering)",
-      "param": "bg",
-      "value": "00003"
-    },
-    {
-      "label": "数物系科学 (Mathematical & Physical Sciences)",
-      "param": "bg",
-      "value": "00004"
-    },
-    {
-      "label": "化学 (Chemistry)",
-      "param": "bg",
-      "value": "00005"
-    },
-    {
-      "label": "工学 (Engineering)",
-      "param": "bg",
-      "value": "00006"
-    },
-    {
-      "label": "情報学 (Informatics)",
-      "param": "bg",
-      "value": "00007"
-    },
-    {
-      "label": "生物学 (Biology)",
-      "param": "bg",
-      "value": "00008"
-    },
-    {
-      "label": "農学 (Agricultural Sciences)",
-      "param": "bg",
-      "value": "00009"
-    },
-    {
-      "label": "医歯薬学 (Medicine, Dentistry & Pharmacy)",
-      "param": "bg",
-      "value": "00010"
-    },
-    {
-      "label": "複合領域 (Complex Systems / Area Studies)",
-      "param": "bg",
-      "value": "00011"
-    }
-  ]
+  "research_field": []
 }
