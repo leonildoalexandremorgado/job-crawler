@@ -24,6 +24,16 @@
       "label": "研究員・ポスドク (Researcher / Postdoc)",
       "param": "jobkind",
       "value": "00005"
+    },
+    {
+      "label": "研究支援・URA・技術職員 (Research Support / URA / Technical)",
+      "param": "jobkind",
+      "value": "00006"
+    },
+    {
+      "label": "教育関連・非常勤講師 (Adjunct / Part-time Lecturer)",
+      "param": "jobkind",
+      "value": "00007"
     }
   ],
   "location": [
@@ -33,14 +43,59 @@
       "value": "00001"
     },
     {
+      "label": "青森県 (Aomori)",
+      "param": "prefecture",
+      "value": "00002"
+    },
+    {
+      "label": "岩手県 (Iwate)",
+      "param": "prefecture",
+      "value": "00003"
+    },
+    {
       "label": "宮城県 (Miyagi)",
       "param": "prefecture",
       "value": "00004"
     },
     {
+      "label": "秋田県 (Akita)",
+      "param": "prefecture",
+      "value": "00005"
+    },
+    {
+      "label": "山形県 (Yamagata)",
+      "param": "prefecture",
+      "value": "00006"
+    },
+    {
+      "label": "福島県 (Fukushima)",
+      "param": "prefecture",
+      "value": "00007"
+    },
+    {
       "label": "茨城県 (Ibaraki)",
       "param": "prefecture",
       "value": "00008"
+    },
+    {
+      "label": "栃木県 (Tochigi)",
+      "param": "prefecture",
+      "value": "00009"
+    },
+    {
+      "label": "群馬県 (Gunma)",
+      "param": "prefecture",
+      "value": "00010"
+    },
+    {
+      "label": "埼玉県 (Saitama)",
+      "param": "prefecture",
+      "value": "00011"
+    },
+    {
+      "label": "千葉県 (Chiba)",
+      "param": "prefecture",
+      "value": "00012"
     },
     {
       "label": "東京都 (Tokyo)",
@@ -53,9 +108,59 @@
       "value": "00014"
     },
     {
+      "label": "新潟県 (Niigata)",
+      "param": "prefecture",
+      "value": "00015"
+    },
+    {
+      "label": "富山県 (Toyama)",
+      "param": "prefecture",
+      "value": "00016"
+    },
+    {
+      "label": "石川県 (Ishikawa)",
+      "param": "prefecture",
+      "value": "00017"
+    },
+    {
+      "label": "福井県 (Fukui)",
+      "param": "prefecture",
+      "value": "00018"
+    },
+    {
+      "label": "山梨県 (Yamanashi)",
+      "param": "prefecture",
+      "value": "00019"
+    },
+    {
+      "label": "長野県 (Nagano)",
+      "param": "prefecture",
+      "value": "00020"
+    },
+    {
+      "label": "岐阜県 (Gifu)",
+      "param": "prefecture",
+      "value": "00021"
+    },
+    {
+      "label": "静岡県 (Shizuoka)",
+      "param": "prefecture",
+      "value": "00022"
+    },
+    {
       "label": "愛知県 (Aichi)",
       "param": "prefecture",
       "value": "00023"
+    },
+    {
+      "label": "三重県 (Mie)",
+      "param": "prefecture",
+      "value": "00024"
+    },
+    {
+      "label": "滋賀県 (Shiga)",
+      "param": "prefecture",
+      "value": "00025"
     },
     {
       "label": "京都府 (Kyoto)",
@@ -73,36 +178,156 @@
       "value": "00028"
     },
     {
+      "label": "奈良県 (Nara)",
+      "param": "prefecture",
+      "value": "00029"
+    },
+    {
+      "label": "和歌山県 (Wakayama)",
+      "param": "prefecture",
+      "value": "00030"
+    },
+    {
+      "label": "鳥取県 (Tottori)",
+      "param": "prefecture",
+      "value": "00031"
+    },
+    {
+      "label": "島根県 (Shimane)",
+      "param": "prefecture",
+      "value": "00032"
+    },
+    {
+      "label": "岡山県 (Okayama)",
+      "param": "prefecture",
+      "value": "00033"
+    },
+    {
+      "label": "広島県 (Hiroshima)",
+      "param": "prefecture",
+      "value": "00034"
+    },
+    {
+      "label": "山口県 (Yamaguchi)",
+      "param": "prefecture",
+      "value": "00035"
+    },
+    {
+      "label": "徳島県 (Tokushima)",
+      "param": "prefecture",
+      "value": "00036"
+    },
+    {
+      "label": "香川県 (Kagawa)",
+      "param": "prefecture",
+      "value": "00037"
+    },
+    {
+      "label": "愛媛県 (Ehime)",
+      "param": "prefecture",
+      "value": "00038"
+    },
+    {
+      "label": "高知県 (Kochi)",
+      "param": "prefecture",
+      "value": "00039"
+    },
+    {
       "label": "福岡県 (Fukuoka)",
       "param": "prefecture",
       "value": "00040"
+    },
+    {
+      "label": "佐賀県 (Saga)",
+      "param": "prefecture",
+      "value": "00041"
+    },
+    {
+      "label": "長崎県 (Nagasaki)",
+      "param": "prefecture",
+      "value": "00042"
+    },
+    {
+      "label": "熊本県 (Kumamoto)",
+      "param": "prefecture",
+      "value": "00043"
+    },
+    {
+      "label": "大分県 (Oita)",
+      "param": "prefecture",
+      "value": "00044"
+    },
+    {
+      "label": "宮崎県 (Miyazaki)",
+      "param": "prefecture",
+      "value": "00045"
+    },
+    {
+      "label": "鹿児島県 (Kagoshima)",
+      "param": "prefecture",
+      "value": "00046"
+    },
+    {
+      "label": "沖縄県 (Okinawa)",
+      "param": "prefecture",
+      "value": "00047"
     }
   ],
   "research_field": [
     {
-      "label": "人文学・社会科学 (Humanities & Social Sciences)",
+      "label": "人文学 (Humanities)",
       "param": "bg",
       "value": "00001"
     },
     {
-      "label": "理工学 (Science & Engineering)",
+      "label": "社会科学 (Social Sciences)",
       "param": "bg",
       "value": "00002"
     },
     {
-      "label": "情報学 (Informatics)",
+      "label": "総合理工 (Interdisciplinary Science & Engineering)",
       "param": "bg",
       "value": "00003"
     },
     {
-      "label": "生命科学・医学 (Life Sciences & Medicine)",
+      "label": "数物系科学 (Mathematical & Physical Sciences)",
       "param": "bg",
       "value": "00004"
     },
     {
-      "label": "農学・環境学 (Agriculture & Environmental Studies)",
+      "label": "化学 (Chemistry)",
       "param": "bg",
       "value": "00005"
+    },
+    {
+      "label": "工学 (Engineering)",
+      "param": "bg",
+      "value": "00006"
+    },
+    {
+      "label": "情報学 (Informatics)",
+      "param": "bg",
+      "value": "00007"
+    },
+    {
+      "label": "生物学 (Biology)",
+      "param": "bg",
+      "value": "00008"
+    },
+    {
+      "label": "農学 (Agricultural Sciences)",
+      "param": "bg",
+      "value": "00009"
+    },
+    {
+      "label": "医歯薬学 (Medicine, Dentistry & Pharmacy)",
+      "param": "bg",
+      "value": "00010"
+    },
+    {
+      "label": "複合領域 (Complex Systems / Area Studies)",
+      "param": "bg",
+      "value": "00011"
     }
   ]
 }
