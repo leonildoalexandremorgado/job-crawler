@@ -1,12 +1,16 @@
-# Sandbox Job Crawler
+# JREC-IN SeekTop Base Crawler
 
-A simple crawler and dashboard for viewing university job postings by **職種 (Job Category)**, **勤務地 (Location)**, and **研究分野 (Research Field)**.
+Zero-dependency Python web crawler and GitHub Pages dashboard designed for first-time coders.
 
-## How It Works
-1. Run `crawler.py` with Python (no extra packages required) to fetch a sandbox page and update `data/jobs.json`.
-2. Commit `data/jobs.json` to GitHub.
-3. Open your GitHub Pages link (`index.html`) to toggle filters and download results as a CSV.
+## Target Website
+- `https://jrecin.jst.go.jp/seek/SeekTop`
 
-## Adapting to Another Sandbox Site
-- Update the field keywords inside `parse_jobs_from_html()` in `crawler.py` if the new sandbox site uses different labels for institution, salary, conditions, or requirements.
-- Commit your updated `data/jobs.json` and check your GitHub Pages dashboard.
+## How to Run
+1. Run `python crawler.py` (uses Python's built-in libraries only—no `pip install` needed).
+2. Choose parameter numbers for **職種 (Job Category)** and **勤務地 (Location)** when prompted.
+3. Commit the updated `data/jobs.json` file to GitHub.
+4. Open your GitHub Pages link (`index.html`) to toggle filters and download results as CSV.
+
+## Adapting to Another Website
+- Change `TARGET_SITE_URL` and `SEARCH_ENDPOINT` at the top of `crawler.py`.
+- Adjust the Japanese/English label keywords inside `pick_field()` to match the new site's detail table headers.
