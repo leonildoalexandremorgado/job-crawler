@@ -1,28 +1,108 @@
 {
   "job_type": [
-    {"label": "教授 (Professor)", "param": "jobkind", "value": "00001"},
-    {"label": "准教授 (Associate Professor)", "param": "jobkind", "value": "00002"},
-    {"label": "講師 (Lecturer)", "param": "jobkind", "value": "00003"},
-    {"label": "助教 (Assistant Professor)", "param": "jobkind", "value": "00004"},
-    {"label": "研究員・ポスドク (Researcher / Postdoc)", "param": "jobkind", "value": "00005"}
+    {
+      "label": "教授 (Professor)",
+      "param": "jobkind",
+      "value": "00001"
+    },
+    {
+      "label": "准教授 (Associate Professor)",
+      "param": "jobkind",
+      "value": "00002"
+    },
+    {
+      "label": "講師 (Lecturer)",
+      "param": "jobkind",
+      "value": "00003"
+    },
+    {
+      "label": "助教 (Assistant Professor)",
+      "param": "jobkind",
+      "value": "00004"
+    },
+    {
+      "label": "研究員・ポスドク (Researcher / Postdoc)",
+      "param": "jobkind",
+      "value": "00005"
+    }
   ],
   "location": [
-    {"label": "北海道 (Hokkaido)", "param": "prefecture", "value": "00001"},
-    {"label": "宮城県 (Miyagi)", "param": "prefecture", "value": "00004"},
-    {"label": "茨城県 (Ibaraki)", "param": "prefecture", "value": "00008"},
-    {"label": "東京都 (Tokyo)", "param": "prefecture", "value": "00013"},
-    {"label": "神奈川県 (Kanagawa)", "param": "prefecture", "value": "00014"},
-    {"label": "愛知県 (Aichi)", "param": "prefecture", "value": "00023"},
-    {"label": "京都府 (Kyoto)", "param": "prefecture", "value": "00026"},
-    {"label": "大阪府 (Osaka)", "param": "prefecture", "value": "00027"},
-    {"label": "兵庫県 (Hyogo)", "param": "prefecture", "value": "00028"},
-    {"label": "福岡県 (Fukuoka)", "param": "prefecture", "value": "00040"}
+    {
+      "label": "北海道 (Hokkaido)",
+      "param": "prefecture",
+      "value": "00001"
+    },
+    {
+      "label": "宮城県 (Miyagi)",
+      "param": "prefecture",
+      "value": "00004"
+    },
+    {
+      "label": "茨城県 (Ibaraki)",
+      "param": "prefecture",
+      "value": "00008"
+    },
+    {
+      "label": "東京都 (Tokyo)",
+      "param": "prefecture",
+      "value": "00013"
+    },
+    {
+      "label": "神奈川県 (Kanagawa)",
+      "param": "prefecture",
+      "value": "00014"
+    },
+    {
+      "label": "愛知県 (Aichi)",
+      "param": "prefecture",
+      "value": "00023"
+    },
+    {
+      "label": "京都府 (Kyoto)",
+      "param": "prefecture",
+      "value": "00026"
+    },
+    {
+      "label": "大阪府 (Osaka)",
+      "param": "prefecture",
+      "value": "00027"
+    },
+    {
+      "label": "兵庫県 (Hyogo)",
+      "param": "prefecture",
+      "value": "00028"
+    },
+    {
+      "label": "福岡県 (Fukuoka)",
+      "param": "prefecture",
+      "value": "00040"
+    }
   ],
   "research_field": [
-    {"label": "人文学・社会科学 (Humanities & Social Sciences)", "param": "bg", "value": "00001"},
-    {"label": "理工学 (Science & Engineering)", "param": "bg", "value": "00002"},
-    {"label": "情報学 (Informatics)", "param": "bg", "value": "00003"},
-    {"label": "生命科学・医学 (Life Sciences & Medicine)", "param": "bg", "value": "00004"},
-    {"label": "農学・環境学 (Agriculture & Environmental Studies)", "param": "bg", "value": "00005"}
+    {
+      "label": "人文学・社会科学 (Humanities & Social Sciences)",
+      "param": "bg",
+      "value": "00001"
+    },
+    {
+      "label": "理工学 (Science & Engineering)",
+      "param": "bg",
+      "value": "00002"
+    },
+    {
+      "label": "情報学 (Informatics)",
+      "param": "bg",
+      "value": "00003"
+    },
+    {
+      "label": "生命科学・医学 (Life Sciences & Medicine)",
+      "param": "bg",
+      "value": "00004"
+    },
+    {
+      "label": "農学・環境学 (Agriculture & Environmental Studies)",
+      "param": "bg",
+      "value": "00005"
+    }
   ]
 }
