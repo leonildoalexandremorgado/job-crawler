@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sandbox Job Crawler Dashboard</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --ink: #0f172a;
+      --muted: #475569;
+      --accent: #2563eb;
+      --border: #e2e8f0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.5;
+    }
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 1.25rem 1.5rem;
+    }
+    header h1 { margin: 0 0 0.25rem; font-size: 1.35rem; }
+    header p { margin: 0; color: var(--muted); font-size: 0.92rem; }
+    main {
+      max-width: 1040px;
+      margin: 1.5rem auto;
+      padding: 0 1.25rem 3rem;
+    }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 1.25rem;
+    }
+    .filters-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 1rem;
+    }
+    .filter-group h2 {
+      font-size: 0.95rem;
+      margin: 0 0 0.5rem;
+    }
+    .toggle-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+    }
+    .toggle-item {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.88rem;
+      cursor: pointer;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+    }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 0.55rem 0.95rem;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+    button.secondary {
+      background: #e2e8f0;
+      color: var(--ink);
+    }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 1rem;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem 1.15rem;
+    }
+    .card h3 { margin: 0 0 0.35rem; font-size: 1.05rem; }
+    .meta { color: var(--muted); font-size: 0.85rem; margin-bottom: 0.65rem; }
+    .detail { font-size: 0.88rem; margin: 0.3rem 0; }
+    .detail strong { color: var(--ink); }
+    .card a {
+      display: inline-block;
+      margin-top: 0.6rem;
+      color: var(--accent);
+      font-size: 0.86rem;
+      text-decoration: none;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Sandbox Job Crawler Dashboard</h1>
+    <p>Filter crawled university postings by 職種 (Job Category), 勤務地 (Location), and 研究分野 (Research Field).</p>
+  </header>
+
+  <main>
+    <section class="panel">
+      <div class="filters-grid">
+        <div class="filter-group">
+          <h2>職種 (Job Category)</h2>
+          <div id="filter-job_type" class="toggle-list"></div>
+        </div>
+        <div class="filter-group">
+          <h2>勤務地 (Location)</h2>
+          <div id="filter-location" class="toggle-list"></div>
+        </div>
+        <div class="filter-group">
+          <h2>研究分野 (Research Field)</h2>
+          <div id="filter-research_field" class="toggle-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <div class="toolbar">
+      <div id="status-count">Loading postings...</div>
+      <div style="display:flex; gap:0.5rem;">
+        <button id="clear-btn" class="secondary" type="button">Clear Filters</button>
+        <button id="csv-btn" type="button">Download CSV</button>
+      </div>
+    </div>
+
+    <section id="results" class="cards"></section>
+  </main>
+
+  <script>
+    let allJobs = [];
+    const activeFilters = {
+      job_type: new Set(),
+      location: new Set(),
+      research_field: new Set()
+    };
+
+    function uniqueValues(items, key) {
+      return [...new Set(items.map(x => x[key]).filter(Boolean))];
+    }
+
+    function renderToggles(containerId, key, values) {
+      const box = document.getElementById(containerId);
+      box.innerHTML = "";
+      values.forEach(val => {
+        const label = document.createElement("label");
+        label.className = "toggle-item";
+
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.addEventListener("change", () => {
+          if (cb.checked) activeFilters[key].add(val);
+          else activeFilters[key].delete(val);
+          renderJobs();
+        });
+
+        const span = document.createElement("span");
+        span.textContent = val;
+
+        label.appendChild(cb);
+        label.appendChild(span);
+        box.appendChild(label);
+      });
+    }
+
+    function getFilteredJobs() {
+      return allJobs.filter(job => {
+        for (const key of Object.keys(activeFilters)) {
+          if (activeFilters[key].size > 0 && !activeFilters[key].has(job[key])) {
+            return false;
+          }
+        }
+        return true;
+      });
+    }
+
+    function renderJobs() {
+      const filtered = getFilteredJobs();
+      const container = document.getElementById("results");
+      const countEl = document.getElementById("status-count");
+      countEl.textContent = `Showing ${filtered.length} of ${allJobs.length} job entries`;
+
+      container.innerHTML = "";
+      if (filtered.length === 0) {
+        container.innerHTML = `<div class="panel">No postings match the active toggles.</div>`;
+        return;
+      }
+
+      filtered.forEach(job => {
+        const card = document.createElement("article");
+        card.className = "card";
+        card.innerHTML = `
+          <h3>${escapeHtml(job.title)}</h3>
+          <div class="meta">${escapeHtml(job.institution)} · ${escapeHtml(job.location)}</div>
+          <div class="detail"><strong>Job Type:</strong> ${escapeHtml(job.job_type)}</div>
+          <div class="detail"><strong>Research Field:</strong> ${escapeHtml(job.research_field)}</div>
+          <div class="detail"><strong>Salary:</strong> ${escapeHtml(job.salary)}</div>
+          <div class="detail"><strong>Conditions:</strong> ${escapeHtml(job.conditions)}</div>
+          <div class="detail"><strong>Requirements:</strong> ${escapeHtml(job.requirements)}</div>
+          ${job.url ? `<a href="${escapeAttr(job.url)}" target="_blank" rel="noopener">Open Posting Link →</a>` : ""}
+        `;
+        container.appendChild(card);
+      });
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+
+    function escapeAttr(str) {
+      return String(str ?? "").replaceAll('"', "&quot;");
+    }
+
+    function downloadCsv() {
+      const rows = getFilteredJobs();
+      const headers = ["title", "institution", "job_type", "location", "research_field", "salary", "conditions", "requirements", "url"];
+      const csvLines = [
+        headers.join(","),
+        ...rows.map(r => headers.map(h => `"${String(r[h] ?? "").replaceAll('"', '""')}"`).join(","))
+      ];
+      const blob = new Blob(["\uFEFF" + csvLines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "sandbox_jobs.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    document.getElementById("clear-btn").addEventListener("click", () => {
+      Object.values(activeFilters).forEach(set => set.clear());
+      document.querySelectorAll('input[type="checkbox"]').forEach(cb => (cb.checked = false));
+      renderJobs();
+    });
+
+    document.getElementById("csv-btn").addEventListener("click", downloadCsv);
+
+    fetch("./data/jobs.json")
+      .then(res => res.json())
+      .then(data => {
+        allJobs = Array.isArray(data) ? data : [];
+        renderToggles("filter-job_type", "job_type", uniqueValues(allJobs, "job_type"));
+        renderToggles("filter-location", "location", uniqueValues(allJobs, "location"));
+        renderToggles("filter-research_field", "research_field", uniqueValues(allJobs, "research_field"));
+        renderJobs();
+      })
+      .catch(() => {
+        document.getElementById("status-count").textContent = "Could not load ./data/jobs.json yet.";
+      });
+  </script>
+</body>
+</html>
