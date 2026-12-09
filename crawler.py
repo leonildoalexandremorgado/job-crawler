@@ -3,7 +3,7 @@ JREC-IN Job Crawler  (zero dependencies - Python standard library only)
 
 What it does
   1. Builds a search URL from the 職種 (job type) and 勤務地 (location) you choose.
-  2. Downloads the search RESULTS page (first page = up to 10 postings).
+  2. Downloads ONE page of search results (10, 20 or 50 postings - your choice).
   3. Reads the details of every posting directly from that page.
   4. Saves data/options.json, data/jobs.json and data/jobs.csv.
 
@@ -13,6 +13,12 @@ Run it:
 
 NOTE: JREC-IN refuses searches with no conditions, so you must choose at least one
 職種 or 勤務地.
+
+PLEASE READ: JREC-IN's terms of use forbid downloading large amounts of data by
+automated means. That is why this tool makes ONE request per run and never keeps more
+than 50 postings. Do not loop it to download everything. For classroom use, ask JST
+(jrecinportal@jst.go.jp) first, or point TARGET_SITE_URL / SEARCH_ENDPOINT at your
+own sandbox copy of the site.
 """
 
 import csv
@@ -33,6 +39,10 @@ USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 )
+
+# One request per run, at most this many postings (see the note at the top).
+MAX_POSTINGS_PER_RUN = 50
+PAGE_SIZES = (10, 20, 50)  # the page sizes the site itself offers (表示件数)
 
 # ---------------------------------------------------------------------------
 # Search options. These codes were copied from the real SeekTop page
@@ -411,6 +421,25 @@ def resolve_selection(items, raw_input, chosen_labels):
     return params
 
 
+def to_int(text, default, low, high):
+    text = str(text).strip()
+    return min(high, max(low, int(text))) if text.isdigit() else default
+
+
+def pick_page_size(wanted):
+    for size in PAGE_SIZES:
+        if wanted <= size:
+            return size
+    return PAGE_SIZES[-1]
+
+
+def build_search_url(params, page=1, per_page=10):
+    """Same URL shape the website itself uses: page=N and dispcount=10/20/50."""
+    query = [("fn", "0"), ("dt", "2"), ("page", str(page)), ("sort", "0")]
+    query += params + [("dispcount", str(per_page))]
+    return f"{SEARCH_ENDPOINT}?{urlencode(query)}"
+
+
 def fetch_html(url):
     req = Request(
         url,
@@ -438,7 +467,9 @@ def ask_questions():
     print("\nType numbers, codes or keywords separated by commas. Example: 山梨   or   2,5")
     job_raw = input("職種: ").strip()
     loc_raw = input("勤務地: ").strip()
-    return job_raw, loc_raw
+    max_raw = input(f"How many postings? 10 / 20 / up to {MAX_POSTINGS_PER_RUN} (Enter = 10): ").strip()
+    page_raw = input("Which page of results? (Enter = 1; page 2 = the next batch): ").strip()
+    return job_raw, loc_raw, max_raw, page_raw
 
 
 def main():
@@ -451,8 +482,10 @@ def main():
     if os.getenv("GITHUB_ACTIONS") == "true":
         job_raw = os.getenv("CRAWL_JOB_TYPE", "").strip()
         loc_raw = os.getenv("CRAWL_LOCATION", "").strip()
+        max_raw = os.getenv("CRAWL_MAX_JOBS", "10")
+        page_raw = os.getenv("CRAWL_PAGE", "1")
     else:
-        job_raw, loc_raw = ask_questions()
+        job_raw, loc_raw, max_raw, page_raw = ask_questions()
 
     job_labels, loc_labels = [], []
     params = []
@@ -462,8 +495,11 @@ def main():
     if not params:
         sys.exit("Please choose at least one 職種 or 勤務地 (JREC-IN needs one search condition).")
 
-    search_url = f"{SEARCH_ENDPOINT}?{urlencode([('fn', '0')] + params)}"
-    print(f"\nSearching: {search_url}")
+    want = to_int(max_raw, 10, 1, MAX_POSTINGS_PER_RUN)
+    page = to_int(page_raw, 1, 1, 1000)
+    per_page = pick_page_size(want)
+    search_url = build_search_url(params, page=page, per_page=per_page)
+    print(f"\nSearching (page {page}, {per_page} per page, keeping {want}): {search_url}")
     try:
         html = fetch_html(search_url)
     except (HTTPError, URLError) as exc:
@@ -473,8 +509,9 @@ def main():
     (data_dir / "debug_results.html").write_text(html, encoding="utf-8")
 
     jobs, total_text = parse_results(html)
+    jobs = jobs[:want]
     print(f"Page says: {total_text or '(count not found)'}")
-    print(f"Read {len(jobs)} postings from the results page.")
+    print(f"Kept {len(jobs)} postings.")
 
     if not jobs:
         preview = clean(re.sub(r"<[^>]+>", " ", html))[:400]
